@@ -30,6 +30,34 @@ from .message_router import MessageRouter
 
 _LOGGER = logging.getLogger(__name__)
 
+# Fixed wire lengths (including 0x0d header, checksum, and 0x0a footer) for
+# non-PowerLink3.1 binary frames sent by Alarm Monitor (e.g. davesmeghead/visonic).
+_RAW_FIXED_FRAME_LENGTHS: dict[int, int] = {
+    0x06: 4,  # HELLO
+    0x08: 4,  # OUT_OF_DOWNLOAD_MODE
+    0x09: 4,  # BUMP / DOWNLOAD
+    0x0A: 4,  # START
+    0x0B: 4,  # STOP
+    0x0F: 4,  # EXIT
+    0x24: 14,  # DOWNLOAD_DL / PANEL_DETAILS / DOWNLOAD_TIME
+    0x3D: 14,  # WRITE
+    0x3E: 14,  # DL
+    0x46: 14,  # SETTIME
+    0x5A: 14,  # SER_TYPE
+    0xA0: 15,  # EVENTLOG
+    0xA1: 15,  # ARM / MUTE_SIREN
+    0xA2: 15,  # STATUS / STATUS_SEN / BYPASSTAT
+    0xA3: 15,  # ZONENAME
+    0xA4: 15,  # X10PGM
+    0xA6: 15,  # ZONETYPE
+    0xAA: 15,  # BYPASSEN / BYPASSDI
+    0xAB: 15,  # GETTIME / ALIVE / RESTORE / ENROL / INIT
+    0xAC: 15,  # X10NAMES
+    0xAD: 15,  # GET_IMAGE / DISCONNECT
+    0xE0: 11,  # PROXY STATUS
+    0xE1: 7,  # PROXY ACTION COMMAND
+}
+
 
 @dataclass
 class WaitingAck:
@@ -242,6 +270,93 @@ class FlowManager:
 
         return frames
 
+    def _extract_raw_frames(
+        self, source: ConnectionName, client_id: int | str, data: bytes
+    ) -> list[bytes]:
+        """Reassemble and split raw 0x0d..0x0a Visonic binary frames from TCP."""
+        max_buffer_size = 65536
+        buf = self._rx_buffers.setdefault((source, client_id), bytearray())
+        buf.extend(data)
+
+        frames: list[bytes] = []
+        while buf:
+            start = buf.find(b"\x0d")
+            if start == -1:
+                if len(buf) > max_buffer_size:
+                    _LOGGER.warning(
+                        "Clearing oversized garbage raw RX buffer for %s %s",
+                        source,
+                        client_id,
+                    )
+                    buf.clear()
+                break
+            if start > 0:
+                del buf[:start]
+
+            # Minimum binary frame: 0x0d + cmd + checksum + 0x0a (4 bytes)
+            if len(buf) < 4:
+                break
+
+            cmd = buf[1]
+            if cmd == 0x02:
+                # Standard ACK (0d 02 fd 0a = 4B) or PowerLink ACK (0d 02 43 ba 0a = 5B)
+                total_len = 5 if buf[2] == 0x43 else 4
+                if len(buf) < total_len:
+                    break
+                if buf[total_len - 1] != 0x0A:
+                    _LOGGER.warning(
+                        "Invalid ACK frame terminator from %s %s; resyncing",
+                        source,
+                        client_id,
+                    )
+                    del buf[:1]
+                    continue
+            elif cmd == 0xB0:
+                # PowerMaster B0 frame: 0d b0 <dir> <subcmd> <len> <payload> 43 <cs> 0a
+                if len(buf) < 5:
+                    break
+                total_len = 8 + buf[4]
+                if len(buf) < total_len:
+                    break
+                if buf[total_len - 1] != 0x0A:
+                    _LOGGER.warning(
+                        "Invalid B0 frame terminator from %s %s; resyncing",
+                        source,
+                        client_id,
+                    )
+                    del buf[:1]
+                    continue
+            elif cmd in _RAW_FIXED_FRAME_LENGTHS:
+                total_len = _RAW_FIXED_FRAME_LENGTHS[cmd]
+                if len(buf) < total_len:
+                    break
+                if buf[total_len - 1] != 0x0A:
+                    _LOGGER.warning(
+                        "Invalid fixed frame (0x%02x) terminator from %s %s; resyncing",
+                        cmd,
+                        source,
+                        client_id,
+                    )
+                    del buf[:1]
+                    continue
+            else:
+                end = buf.find(b"\x0a", 3)
+                if end == -1:
+                    if len(buf) > max_buffer_size:
+                        _LOGGER.warning(
+                            "Clearing oversized unterminated raw RX buffer for %s %s",
+                            source,
+                            client_id,
+                        )
+                        buf.clear()
+                    break
+                total_len = end + 1
+
+            frames.append(bytes(buf[:total_len]))
+            del buf[:total_len]
+
+        return frames
+
     async def _receive_queue_processor(self):
         """Process receive queue."""
         while True:
@@ -274,10 +389,21 @@ class FlowManager:
                 decoded_messages: list[PowerLink31Message | NonPowerLink31Message] = []
 
                 if connection_info.send_non_pl31_messages:
-                    # Convert to a PL31 message
-                    decoded_messages.append(
-                        MessageBuilder(self.proxy).message_preprocessor(data)
-                    )
+                    # Reassemble/split concatenated or fragmented raw 0x0d..0x0a frames
+                    raw_frames = self._extract_raw_frames(source, client_id, data)
+                    builder = MessageBuilder(self.proxy)
+                    for raw_frame in raw_frames:
+                        try:
+                            decoded_messages.append(
+                                builder.message_preprocessor(raw_frame)
+                            )
+                        except (ValueError, IndexError) as ex:
+                            _LOGGER.warning(
+                                "Skipping malformed raw frame from %s %s: %s",
+                                source,
+                                client_id,
+                                ex,
+                            )
                 else:
                     raw_frames = self._extract_pl31_frames(source, client_id, data)
                     for raw_frame in raw_frames:

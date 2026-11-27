@@ -37,7 +37,7 @@ class Config:
     ACK_TIMEOUT = 5  # How long to wait for ACK before continuing
 
     STEALTH_MODE_TIMEOUT = (
-        10  # If no received message from Monitor connection, timeout stealth mode.
+        45  # If no received message from Monitor connection, timeout stealth mode.
     )
 
     DOWNLOAD_MODE_SETS_STEALTH = (

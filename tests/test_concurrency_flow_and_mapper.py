@@ -497,6 +497,49 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual(len(cm_acks), 0)
 
+    async def test_raw_tcp_frames_from_hass_reassembled_and_split(self):
+        """Concatenated, fragmented, and embedded-0x0a HASS frames must decode cleanly."""
+        ack_frame = bytes.fromhex(ManagedMessages.ACK)
+        ha_query = self.builder.message_preprocessor(bytes.fromhex("b0 24")).data
+        # ENROL has embedded 0x0a at byte index 2; must not split prematurely
+        enrol_frame = bytes.fromhex("0d ab 0a 00 00 56 50 00 00 00 00 00 43 5c 0a")
+        # B0 frame with payload length 0x0a (10 bytes) at index 4
+        b0_len10 = bytes.fromhex(
+            "0d b0 00 3e 0a 12 34 05 ff 08 02 03 00 00 01 43 00 0a"
+        )
+
+        # 1. Concatenated ACK + B0 query in a single TCP read
+        extracted = self.flow._extract_raw_frames(
+            ConnectionName.ALARM_MONITOR, 1, ack_frame + ha_query
+        )
+        self.assertEqual(extracted, [ack_frame, ha_query])
+
+        # 2. Fragmented frames with leading garbage and embedded 0x0a bytes
+        stream = b"\xff\x00" + enrol_frame + b0_len10
+        part1 = self.flow._extract_raw_frames(
+            ConnectionName.ALARM_MONITOR, 1, stream[:10]
+        )
+        self.assertEqual(part1, [])
+        part2 = self.flow._extract_raw_frames(
+            ConnectionName.ALARM_MONITOR, 1, stream[10:]
+        )
+        self.assertEqual(part2, [enrol_frame, b0_len10])
+
+    async def test_e0_status_reports_configured_proxy_mode(self):
+        """Proxy.status.proxy_mode must mirror Config.PROXY_MODE in e0 telemetry."""
+        self.assertTrue(self.proxy.status.proxy_mode)
+        await self.flow.message_router.command_manager.send_status_message()
+        await asyncio.sleep(0.03)
+        e0_msgs = [
+            m
+            for m in self.sent
+            if m.destination == ConnectionName.ALARM_MONITOR
+            and m.message.message_class == "e0"
+        ]
+        self.assertEqual(len(e0_msgs), 1)
+        # 0d e0 <alarm> <visonic> <monitor> <proxy_mode> <stealth> <download> 43 <cs> 0a
+        self.assertEqual(e0_msgs[0].message.data[5], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

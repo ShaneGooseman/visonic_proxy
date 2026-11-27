@@ -4,6 +4,13 @@ All notable changes to this fork of `visonic_proxy` are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-11-27
+
+### Fixed
+- Add TCP frame reassembly and splitting (`_extract_raw_frames`) for raw `0x0d..0x0a` binary frames from `ALARM_MONITOR` (port `5002` / `davesmeghead/visonic`) so concatenated or fragmented packets and embedded `0x0a` payload bytes (`ENROL`, `B0`, `SETTIME`) are decoded cleanly.
+- Initialize `SystemStatus.proxy_mode` directly from `Config.PROXY_MODE` in `Proxy.__init__` so `e0` status telemetry consistently reports proxy mode.
+- Increase `STEALTH_MODE_TIMEOUT` from `10` s to `45` s to cover PowerMaster 10 EPROM download retry pauses without prematurely reconnecting Visonic cloud mid-download.
+
 ## [1.3.5] - 2026-11-27
 
 ### Fixed

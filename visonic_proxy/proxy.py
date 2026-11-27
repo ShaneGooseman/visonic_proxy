@@ -60,7 +60,7 @@ class Proxy:
         self.events = Events(self.loop)
         self.invalid_commands: dict[str, int] = {}
         self.message_tracker = MessageTracker()
-        self.status = SystemStatus()
+        self.status = SystemStatus(proxy_mode=self.config.PROXY_MODE)
 
 
 @dataclass
