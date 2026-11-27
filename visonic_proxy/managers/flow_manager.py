@@ -514,6 +514,7 @@ class FlowManager:
             destination=message.destination,
             destination_client_id=message.destination_client_id,
             message=message.message,
+            origin_owner=message.origin_owner,
             requires_ack=requires_ack,
         )
         await self.sender_queue.put((priority, queue_entry))
@@ -588,7 +589,9 @@ class FlowManager:
                         message.destination == ConnectionName.ALARM
                         and message.message.msg_type == VIS_BBA
                     ):
-                        self.claim_alarm_transaction(message.source)
+                        self.claim_alarm_transaction(
+                            message.origin_owner or message.source
+                        )
 
                     msg_id = await self._send_message(message)
 

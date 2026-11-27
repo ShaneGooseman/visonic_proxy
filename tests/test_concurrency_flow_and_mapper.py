@@ -424,6 +424,79 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
         finally:
             unsub()
 
+    async def test_visonic_reconnect_init_responses_forwarded_to_visonic(self):
+        """Panel responses to CM send_init_message() must be forwarded to Visonic."""
+        self.flow.message_id_mapper.observe_alarm_msg_id(8960)
+        self.flow.message_id_mapper.reset_visonic()
+
+        # CM triggers INIT upon Visonic reconnect
+        await self.flow.message_router.command_manager.send_init_message()
+        await asyncio.sleep(0.03)
+
+        init_msgs = [
+            m
+            for m in self.sent
+            if m.source == ConnectionName.CM
+            and m.destination == ConnectionName.ALARM
+            and m.message.msg_type == VIS_BBA
+        ]
+        self.assertEqual(len(init_msgs), 1)
+        self.assertEqual(init_msgs[0].message.msg_id, 8961)
+        self.assertEqual(self.flow.get_active_alarm_owner(), ConnectionName.VISONIC)
+
+        # Alarm ACKs INIT (8961) -> consumed by CM, must NOT leak to Visonic
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(8961, ManagedMessages.PL_ACK, is_ack=True),
+        )
+        await asyncio.sleep(0.03)
+        self.assertEqual(
+            [m for m in self.sent if m.destination == ConnectionName.VISONIC], []
+        )
+
+        # Alarm replies with b0 03 51 (8962) and b0 03 0f (8963) -> both MUST reach Visonic
+        b0_51_reply = "0d b0 03 51 05 ff 08 ff 00 94 43 16 0a"
+        b0_0f_reply = "0d b0 03 0f 0b 07 07 02 00 13 01 01 01 00 81 95 43 b1 0a"
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(8962, b0_51_reply, is_ack=False),
+        )
+        await asyncio.sleep(0.03)
+        # Visonic ACKs 8962 so send queue advances
+        self.flow.data_received(
+            ConnectionName.VISONIC,
+            1,
+            self._pl31_bytes(8962, ManagedMessages.PL_ACK, is_ack=True, account_id="0"),
+        )
+        await asyncio.sleep(0.03)
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(8963, b0_0f_reply, is_ack=False),
+        )
+        await asyncio.sleep(0.05)
+
+        visonic_bbas = [
+            m
+            for m in self.sent
+            if m.destination == ConnectionName.VISONIC and m.message.msg_type == VIS_BBA
+        ]
+        self.assertEqual(len(visonic_bbas), 2)
+        self.assertEqual(visonic_bbas[0].message.msg_id, 8962)
+        self.assertEqual(visonic_bbas[1].message.msg_id, 8963)
+
+        # CM must NOT have spoofed local VIS-ACKs for 8962/8963 to Alarm
+        cm_acks = [
+            m
+            for m in self.sent
+            if m.source == ConnectionName.CM
+            and m.destination == ConnectionName.ALARM
+            and m.message.msg_type == VIS_ACK
+        ]
+        self.assertEqual(len(cm_acks), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

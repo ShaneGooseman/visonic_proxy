@@ -4,6 +4,11 @@ All notable changes to this fork of `visonic_proxy` are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-11-27
+
+### Fixed
+- Preserve `origin_owner=ConnectionName.VISONIC` on `CommandManager.send_init_message()` so panel `b0 03 51` / `b0 03 0f` responses after a Visonic cloud reconnect are forwarded to `VISONIC` instead of being swallowed locally as `CM`-owned traffic, preventing 120 s watchdog silence/disconnect loops.
+
 ## [1.3.4] - 2026-11-27
 
 ### Fixed

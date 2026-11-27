@@ -133,6 +133,7 @@ class CommandManager:
                     destination=ConnectionName.ALARM,
                     destination_client_id=0,
                     message=msg,
+                    origin_owner=ConnectionName.VISONIC,
                 ),
                 requires_ack=True,
             )
