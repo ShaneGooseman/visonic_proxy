@@ -1,7 +1,7 @@
 # Visonic Proxy
 
 > **Fork Notice & Attribution:** This repository is a fork of [msp1974/visonic_proxy](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)**.  
-> Original copyright and license notices (MIT as declared in `setup.py`; Apache License 2.0 in `build.yaml` and `visonic_proxy/connections/httpserver/`) are preserved.
+> Original copyright and license notices (MIT as declared in `pyproject.toml`; Apache License 2.0 in `build.yaml` and `visonic_proxy/connections/httpserver/`) are preserved.
 >
 > **Summary of modifications in this fork:**
 > - Improved concurrency between the Visonic mobile app (PowerManage) and Home Assistant, hardened add-on configuration/security/asyncio stability, modularized WebSocket client code, and added automated tests + CI.
@@ -45,9 +45,9 @@ In visonic_proxy directory start the proxy server with
 
 ### Run as docker container
 
-Use build.sh to create a container image.
+Use `scripts/build.sh` to create a container image.
 
-Use start.sh to run the container
+Use `scripts/start.sh` to run the container.
 
 ## Configuring Visonic Alarm To Work With Visonic Proxy
 

@@ -12,7 +12,7 @@ RUN \
     && pip3 install -r /tmp/requirements.txt
 
 COPY visonic_proxy /visonic_proxy
-COPY run.sh /run.sh
+COPY rootfs/run.sh /run.sh
 
 # Set workdir to our add-on persistent data directory.
 WORKDIR /data

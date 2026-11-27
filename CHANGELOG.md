@@ -4,6 +4,13 @@ All notable changes to this fork of `visonic_proxy` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Reorganize repository layout: move `websocket_commands.md` to `docs/`, local helper scripts (`build.sh`, `start.sh`, `create_certs.sh`) to `scripts/`, and the add-on entrypoint `run.sh` to `rootfs/` (copied to `/run.sh` by the `Dockerfile`, so runtime behavior is unchanged).
+- Consolidate packaging metadata from `setup.py` into `pyproject.toml` (`[project]`, version read dynamically from `visonic_proxy.__VERSION__`, package discovery restricted to `visonic_proxy*`).
+
+### Removed
+- `setup.py` (superseded by `pyproject.toml`) and the unused empty `logs/__init__.py` package; `logs/` is now git-ignored.
+
 ## [1.3.6] - 2026-11-27
 
 ### Fixed
