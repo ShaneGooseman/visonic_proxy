@@ -199,6 +199,6 @@ flowchart TD
 | `8443` | HTTPS (`Webserver`) | JSON (`/scripts/update.php`) | Polling del panel; reenvío con pool TLS y `ka_time <= 10 s`. |
 | `5001` (`ALARM`) | TCP (`ServerConnection`) | PowerLink 3.1 (`\n` + CRC16 + LEN + XML/datos + `\r`) | Enlace persistente con la central de alarma (`TCP_NODELAY`). |
 | `5001` (`VISONIC`) | TCP (`ClientConnection`) | PowerLink 3.1 | Enlace persistente hacia PowerManage (`TCP_NODELAY`). |
-| `5002` (`ALARM_MONITOR`) | TCP (`ServerConnection`) | Binario raw (`0x0d ... 0x0a`) | Integración HA en modo Socket (`davesmeghead/visonic`), reensamblado con `_extract_raw_frames`. |
+| `5002` (`ALARM_MONITOR`) | TCP (`ServerConnection`) | Binario raw (`0x0d ... 0x0a`) | Integración HA en modo Socket (`ShaneGooseman/visonic` — recomendada — o `davesmeghead/visonic`), reensamblado con `_extract_raw_frames`. |
 | `8082` (`ALARM_MONITOR`) | WebSocket (`WebsocketServer` + `VisonicClient`) | JSON (`docs/websocket_commands.md`) | Integración HA en modo WebSocket (`msp1974/visonic_powerlink`). |
 | `e0` / `e1` | Interno proxy ↔ HA | Binario (`0d e0 ...` / `0d e1 ...`) | Telemetría de estado (`e0`) y comandos de control como Stealth (`e1`). |

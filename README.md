@@ -11,8 +11,9 @@ A proxy for Visonic Alarms to allow panels with Powerlink 3.1 modules to be able
 
 It is supported by the following HA integrations.
 
-- Visonic Powerlink (websocket mode) - @msp1974 https://github.com/msp1974/visonic_powerlink
+- **Visonic Alarm Panel (socket mode, recommended)** - @ShaneGooseman https://github.com/ShaneGooseman/visonic *(fork of `davesmeghead/visonic`, specifically optimized for this `visonic_proxy` version)*
 - Visonic Alarm Panel for Home Assistant (socket mode) - @davesmeghead https://github.com/davesmeghead/visonic
+- Visonic Powerlink (websocket mode) - @msp1974 https://github.com/msp1974/visonic_powerlink
 
 This is currently in beta, is designed to work with PowerMaster panels only and has been tested with the following panels.
 - Powermaster 10

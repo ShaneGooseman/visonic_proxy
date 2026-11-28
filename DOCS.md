@@ -7,6 +7,7 @@ Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.
 
 | Home Assistant Integration | `websocket.enabled` | Port for HA Integration |
 |---|---|---|
+| **Visonic Alarm Panel (Optimized Fork)** (`ShaneGooseman/visonic`, recommended) | `false` (Off) | **`5002`** (Socket TCP) |
 | **Visonic Alarm Panel** (`davesmeghead/visonic`) | `false` (Off) | **`5002`** (Socket TCP) |
 | **Visonic Powerlink** (`msp1974/visonic_powerlink`) | `true` (On) | **`8082`** (WebSocket) |
 
@@ -14,7 +15,9 @@ Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.
 > physical Visonic alarm panel (PowerLink 3.1). Do not enter `5001` or `8443` in
 > your Home Assistant integration configuration.
 
-## Quick setup for `davesmeghead/visonic` (Socket mode)
+## Quick setup for `ShaneGooseman/visonic` or `davesmeghead/visonic` (Socket mode)
+
+> **Tip:** [`ShaneGooseman/visonic`](https://github.com/ShaneGooseman/visonic) is a fork of `davesmeghead/visonic` specifically optimized to work with this version of `visonic_proxy` for smoother concurrency and faster initialization.
 
 1. In the **Configuration** tab, turn **off** `websocket.enabled` (`false`).
 2. Save and restart the add-on.
