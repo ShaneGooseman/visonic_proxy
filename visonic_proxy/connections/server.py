@@ -2,8 +2,8 @@
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
 import contextlib
+from dataclasses import dataclass
 import datetime as dt
 import itertools
 import logging

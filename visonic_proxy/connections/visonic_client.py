@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+import contextlib
 from dataclasses import dataclass
 import datetime as dt
 import itertools
@@ -217,10 +218,8 @@ class VisonicClient:
             self._init_trigger.clear()
             if self.cm_status.alarm_connections > 0 and not self.cm_status.download_mode:
                 # Waiting for the 3s quiet window before starting init
-                try:
+                with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._init_trigger.wait(), timeout=1.0)
-                except TimeoutError:
-                    pass
             else:
                 await self._init_trigger.wait()
 

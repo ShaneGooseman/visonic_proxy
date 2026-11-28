@@ -16,11 +16,12 @@ import time
 
 from PIL import Image
 import requests
+import urllib3
+
 try:
     from requests.adapters import HTTPAdapter
 except ImportError:  # pragma: no cover - stubbed requests in unit tests
     HTTPAdapter = None
-import urllib3
 
 from ..const import LOGGER_NAME, ConnectionName, MsgLogLevel
 from ..events import Event, EventType
