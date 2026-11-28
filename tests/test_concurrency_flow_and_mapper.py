@@ -540,6 +540,115 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
         # 0d e0 <alarm> <visonic> <monitor> <proxy_mode> <stealth> <download> 43 <cs> 0a
         self.assertEqual(e0_msgs[0].message.data[5], 1)
 
+    async def test_visonic_ack_wait_does_not_block_alarm_or_hass_links(self):
+        """Waiting on a slow Visonic ACK must not block Alarm or HASS pipelines."""
+        self.flow.message_id_mapper.observe_alarm_msg_id(300)
+        self.flow.message_id_mapper.observe_visonic_msg_id(300)
+
+        # Alarm sends an event -> forwarded to VISONIC (which is slow and does NOT ACK yet)
+        panel_event = "0d b0 03 24 01 00 43 e2 0a"
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(301, panel_event, is_ack=False),
+        )
+        await asyncio.sleep(0.03)
+
+        # VISONIC pipeline is now waiting for ACK from VISONIC
+        self.assertFalse(self.flow.is_rts_for(ConnectionName.VISONIC))
+        self.assertTrue(self.flow.is_rts_for(ConnectionName.ALARM))
+
+        # Meanwhile, HA sends a query to Alarm -> must be delivered immediately
+        ha_query = self.builder.message_preprocessor(bytes.fromhex("b0 24")).data
+        self.flow.data_received(ConnectionName.ALARM_MONITOR, 1, ha_query)
+        await asyncio.sleep(0.03)
+
+        ha_to_alarm = [
+            m
+            for m in self.sent
+            if m.source == ConnectionName.ALARM_MONITOR
+            and m.destination == ConnectionName.ALARM
+        ]
+        self.assertEqual(len(ha_to_alarm), 1)
+
+    async def test_ha_deferred_during_visonic_transaction_does_not_block_visonic_to_alarm(
+        self,
+    ):
+        """Deferred HA->Alarm message must not block Visonic->Alarm traffic."""
+        self.flow.message_id_mapper.observe_alarm_msg_id(400)
+        self.flow.message_id_mapper.observe_visonic_msg_id(400)
+
+        # Visonic claims transaction ownership
+        vis_cmd1 = self._pl31_bytes(
+            401, "0d b0 01 0f 01 05 43 f6 0a", is_ack=False, account_id="0"
+        )
+        self.flow.data_received(ConnectionName.VISONIC, 1, vis_cmd1)
+        await asyncio.sleep(0.03)
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(401, ManagedMessages.PL_ACK, is_ack=True),
+        )
+        await asyncio.sleep(0.03)
+
+        # HA sends a query while Visonic owns the channel -> deferred
+        ha_query = self.builder.message_preprocessor(bytes.fromhex("b0 24")).data
+        self.flow.data_received(ConnectionName.ALARM_MONITOR, 1, ha_query)
+        await asyncio.sleep(0.03)
+
+        # Visonic sends a second command -> must reach Alarm immediately
+        vis_cmd2 = self._pl31_bytes(
+            402, "0d b0 01 24 01 05 43 e1 0a", is_ack=False, account_id="0"
+        )
+        self.flow.data_received(ConnectionName.VISONIC, 1, vis_cmd2)
+        await asyncio.sleep(0.03)
+
+        vis_to_alarm = [
+            m
+            for m in self.sent
+            if m.source == ConnectionName.VISONIC
+            and m.destination == ConnectionName.ALARM
+            and m.message.msg_type == VIS_BBA
+        ]
+        self.assertEqual(len(vis_to_alarm), 2)
+
+        # Alarm ACKs second Visonic command, then Visonic ACKs reply to release transaction
+        self.flow.data_received(
+            ConnectionName.ALARM,
+            1,
+            self._pl31_bytes(402, ManagedMessages.PL_ACK, is_ack=True),
+        )
+        self.flow.data_received(
+            ConnectionName.VISONIC,
+            1,
+            self._pl31_bytes(402, ManagedMessages.PL_ACK, is_ack=True, account_id="0"),
+        )
+        await asyncio.sleep(0.05)
+        ha_to_alarm = [
+            m
+            for m in self.sent
+            if m.source == ConnectionName.ALARM_MONITOR
+            and m.destination == ConnectionName.ALARM
+        ]
+        self.assertEqual(len(ha_to_alarm), 1)
+
+    def test_tcp_nodelay_enabled_on_server_connection(self):
+        """ServerConnection.client_connected must enable TCP_NODELAY on the socket."""
+        from socket import IPPROTO_TCP, TCP_NODELAY
+        from unittest.mock import MagicMock
+
+        from visonic_proxy.connections.server import ServerConnection
+
+        mock_sock = MagicMock()
+        mock_transport = MagicMock()
+        mock_transport.get_extra_info.side_effect = lambda key: (
+            ("127.0.0.1", 51234) if key == "peername" else mock_sock if key == "socket" else None
+        )
+
+        srv = ServerConnection(self.proxy, ConnectionName.ALARM, "0.0.0.0", 5001)
+        srv.client_connected(mock_transport)
+        mock_sock.setsockopt.assert_called_once_with(IPPROTO_TCP, TCP_NODELAY, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

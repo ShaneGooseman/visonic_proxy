@@ -2,9 +2,10 @@
 
 import asyncio
 from collections.abc import Callable
+import contextlib
 import datetime as dt
 import logging
-from socket import AF_INET
+from socket import AF_INET, IPPROTO_TCP, TCP_NODELAY
 import traceback
 
 from ..const import LOGGER_NAME, VIS_ACK, MsgLogLevel
@@ -111,6 +112,10 @@ class ClientConnection:
         # Get ref to transport for writing
         self.transport = transport
         self.connected = True
+        sock = transport.get_extra_info("socket")
+        if sock is not None and hasattr(sock, "setsockopt"):
+            with contextlib.suppress(OSError):
+                sock.setsockopt(IPPROTO_TCP, TCP_NODELAY, 1)
 
         # Start watchdog timer
         if self.run_watchdog:

@@ -2,9 +2,17 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
-## [Unreleased]
+## [1.4.0] - 2026-11-28
+
+### Added
+- Visual message flow & concurrency architecture documentation in [docs/message_flow.md](docs/message_flow.md) (with Mermaid sequence and architecture diagrams), linked from `README.md`.
+- Regression tests in `tests/test_concurrency_flow_and_mapper.py` covering per-link ACK isolation, non-blocking HA deferral during Visonic transactions, and `TCP_NODELAY`.
 
 ### Changed
+- **Per-link send pipelines in `FlowManager`**: replaced the single global `sender_queue`/`rts`/`ack_awaiter` with independent `_LinkSendPipeline` instances for `ALARM`, `VISONIC`, and `ALARM_MONITOR` so WAN latency on Visonic Cloud no longer stalls LAN traffic to the alarm or Home Assistant.
+- **Fast-path ACKs & non-blocking arbitration**: `VIS_ACK`/`ADM_ACK`/`NAK` bypass outbound `VIS_BBA` queues when the destination is `CONNECTED`; `ALARM_MONITOR -> ALARM` requests arriving during an active `VISONIC` transaction are deferred via `_requeue_after_transaction` without blocking `VISONIC -> ALARM`; `active_alarm_owner` is released early once `ALARM` replies to `ALARM_MONITOR`.
+- **Low-latency TCP & HTTPS pooling**: enabled `TCP_NODELAY` on `ServerConnection` and `ClientConnection` sockets and added thread-local persistent `requests.Session` pooling in `Webserver` for `/scripts/update.php`.
+- **Reduced event & WebSocket overhead**: `Events.fire_event()` dispatches sync-only listeners without spawning `asyncio.Task`s (with `Watchdog.notify_activity` made synchronous), and `VisonicClient` replaces the 1 s `initialise_data()` polling loop and fixed `0.2 s` `ASK_ME` sleep with event-driven triggers.
 - Reorganize repository layout: move `websocket_commands.md` to `docs/`, local helper scripts (`build.sh`, `start.sh`, `create_certs.sh`) to `scripts/`, and the add-on entrypoint `run.sh` to `rootfs/` (copied to `/run.sh` by the `Dockerfile`, so runtime behavior is unchanged).
 - Consolidate packaging metadata from `setup.py` into `pyproject.toml` (`[project]`, version read dynamically from `visonic_proxy.__VERSION__`, package discovery restricted to `visonic_proxy*`).
 

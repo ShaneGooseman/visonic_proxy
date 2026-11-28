@@ -493,13 +493,7 @@ class ConnectionManager:
             self.flow_manager.pending_has_connected.set()
 
         # Release send queue if it was awaiting an ACK from the client that just disconnected
-        if (
-            self.flow_manager.ack_awaiter
-            and self.flow_manager.ack_awaiter.source == event.name
-            and self.flow_manager.ack_awaiter.source_client_id == event.client_id
-        ):
-            self.flow_manager.ack_awaiter = None
-            self.flow_manager.release_send_queue()
+        self.flow_manager.clear_ack_awaiter(event.name, event.client_id)
 
         # Send status message to Alarm Monitor
         if (

@@ -68,7 +68,7 @@ class Watchdog:
         """Stop watchdog timer."""
         self.stop_sync()
 
-    async def notify_activity(self, event: Event):
+    def notify_activity(self, event: Event):
         """Update last activity."""
         self._last_activity_tracker[event.client_id] = time.monotonic()
 

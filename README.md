@@ -23,6 +23,11 @@ It has a socket mode or websocket mode which can be configured in the addon conf
 - Socket port - 5002
 - Websocket port - 8082
 
+## Documentation
+
+- [Message Flow & Concurrency Architecture (ES)](docs/message_flow.md) — visual diagrams of HTTPS polling, per-link pipelines, `msg_id` translation, HA/Visonic arbitration, and Stealth/Download mode.
+- [WebSocket Server Commands](docs/websocket_commands.md) — JSON API reference for WebSocket mode.
+
 ## Running Visonic Proxy
 
 ### Run as a HA addon

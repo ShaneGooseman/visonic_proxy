@@ -161,6 +161,7 @@ class VisonicClient:
         )
 
         self.last_received: dt.datetime = dt.datetime.now()
+        self._init_trigger = asyncio.Event()
 
         self.init_task = self.proxy.loop.create_task(
             self.initialise_data(), name="Init Waiter"
@@ -213,7 +214,15 @@ class VisonicClient:
                 finally:
                     self.request_in_progress = False
 
-            await asyncio.sleep(1)
+            self._init_trigger.clear()
+            if self.cm_status.alarm_connections > 0 and not self.cm_status.download_mode:
+                # Waiting for the 3s quiet window before starting init
+                try:
+                    await asyncio.wait_for(self._init_trigger.wait(), timeout=1.0)
+                except TimeoutError:
+                    pass
+            else:
+                await self._init_trigger.wait()
 
     @property
     def is_quiet(self) -> bool:
@@ -417,7 +426,6 @@ class VisonicClient:
                 and dec.data
                 and self.cm_status.disconnected_mode
             ):
-                await asyncio.sleep(0.2)
                 for cmd in dec.data:
                     msg = self.message_builder.message_preprocessor(
                         bytes.fromhex(f"{MessageClass.B0} {cmd}")
@@ -430,6 +438,7 @@ class VisonicClient:
 
             prev_alarm_connections = self.cm_status.alarm_connections
             self.cm_status = dec
+            self._init_trigger.set()
             if self.cm_status.alarm_connections != prev_alarm_connections:
                 result = await self.get_panel_status(refresh_key_data=False)
                 await self.cb_send_ws_message(result)

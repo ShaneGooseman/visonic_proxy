@@ -11,10 +11,15 @@ import json
 import logging
 from pathlib import Path
 import re
+import threading
 import time
 
 from PIL import Image
 import requests
+try:
+    from requests.adapters import HTTPAdapter
+except ImportError:  # pragma: no cover - stubbed requests in unit tests
+    HTTPAdapter = None
 import urllib3
 
 from ..const import LOGGER_NAME, ConnectionName, MsgLogLevel
@@ -56,18 +61,43 @@ class MyHandler:
         """Initialise."""
         self.proxy = proxy
         self.request_connect = request_connect
+        self._thread_local = threading.local()
+        self._sessions: list[requests.Session] = []
+        self._sessions_lock = threading.Lock()
+
+    def _get_session(self) -> requests.Session:
+        """Return a thread-local persistent requests.Session for TLS/TCP reuse."""
+        session: requests.Session | None = getattr(self._thread_local, "session", None)
+        if session is None:
+            session = requests.Session()
+            if HTTPAdapter is not None:
+                adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4)
+                session.mount("https://", adapter)
+                session.mount("http://", adapter)
+            self._thread_local.session = session
+            with self._sessions_lock:
+                self._sessions.append(session)
+        return session
+
+    def close(self):
+        """Close all pooled HTTP sessions."""
+        with self._sessions_lock:
+            for session in self._sessions:
+                with contextlib.suppress(Exception):
+                    session.close()
+            self._sessions.clear()
 
     def _sync_forward_request(self, request: HttpRequest) -> requests.Response:
         """Forward request synchronously (executed in worker thread)."""
-        with requests.Session() as session:
-            return session.post(
-                f"https://{self.proxy.config.VISONIC_HOST}:{self.proxy.config.WEBSERVER_PORT}{request.path}",
-                params=request.query_params,
-                headers=request.headers,
-                data=request.body,
-                verify=False,
-                timeout=2,
-            )
+        session = self._get_session()
+        return session.post(
+            f"https://{self.proxy.config.VISONIC_HOST}:{self.proxy.config.WEBSERVER_PORT}{request.path}",
+            params=request.query_params,
+            headers=request.headers,
+            data=request.body,
+            verify=False,
+            timeout=2,
+        )
 
     async def forward_request(self, request: HttpRequest) -> requests.Response:
         """Forward request without blocking the asyncio event loop."""
@@ -322,6 +352,7 @@ class Webserver:
         self.http_server = HttpServer(proxy)
         self.running: bool = True
         self.server_task: asyncio.Task
+        self._handler: MyHandler | None = None
 
         self.request_connect: bool = True
 
@@ -335,7 +366,8 @@ class Webserver:
 
     async def _webserver(self):
         """Start webserver."""
-        self.http_server.add_handler(MyHandler(self.proxy, self.request_connect))
+        self._handler = MyHandler(self.proxy, self.request_connect)
+        self.http_server.add_handler(self._handler)
         # start the server and serve/wait forever
         await self.http_server.start("0.0.0.0", self.port)
         with contextlib.suppress(RuntimeError):
@@ -353,6 +385,10 @@ class Webserver:
         """Stop webserver."""
         with contextlib.suppress(RuntimeError):
             await self.http_server.close()
+
+        if self._handler is not None:
+            self._handler.close()
+            self._handler = None
 
         if self.server_task and not self.server_task.done():
             self.server_task.cancel()

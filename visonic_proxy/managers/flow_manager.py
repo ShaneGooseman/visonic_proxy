@@ -95,13 +95,23 @@ class ConnectionInfo:
     last_sent: dt.datetime = None
 
 
+@dataclass
+class _LinkSendPipeline:
+    """Independent per-link send queue and ACK state."""
+
+    name: ConnectionName
+    queue: asyncio.PriorityQueue
+    rts: asyncio.Event
+    ack_awaiter: WaitingAck | None = None
+    task: asyncio.Task | None = None
+
+
 class FlowManager:
     """Manages message flow.
 
-    Only allows send message to 1 connection at a time and waiting
-    for an ACK (and return message?) before continuing.
-
-    Will wait until no messages for 0.x seconds before allowing a Monitor injected message
+    Maintains independent send pipelines and ACK state per destination link
+    (ALARM, VISONIC, ALARM_MONITOR) so WAN latency on one link does not stall
+    LAN traffic on another.
     """
 
     def __init__(self, proxy: Proxy):
@@ -115,26 +125,72 @@ class FlowManager:
         self.connections = []
 
         self.receive_queue = asyncio.PriorityQueue()
-        self.sender_queue = asyncio.PriorityQueue()
-        self.rts = asyncio.Event()
+        self._pipelines: dict[ConnectionName, _LinkSendPipeline] = {
+            conn_name: _LinkSendPipeline(
+                name=conn_name,
+                queue=asyncio.PriorityQueue(),
+                rts=asyncio.Event(),
+            )
+            for conn_name in (
+                ConnectionName.ALARM,
+                ConnectionName.VISONIC,
+                ConnectionName.ALARM_MONITOR,
+            )
+        }
+        for pipeline in self._pipelines.values():
+            pipeline.rts.set()
+
+        # Kept for backwards compatibility with callers/tests inspecting sender_queue
+        self.sender_queue = self._pipelines[ConnectionName.ALARM].queue
         self.pending_has_connected = asyncio.Event()
         self.transaction_idle = asyncio.Event()
         self.transaction_idle.set()
 
-        self.message_receiver_task: asyncio.Task
-        self.message_sender_task: asyncio.Task
+        self.message_receiver_task: asyncio.Task | None = None
+        self._deferred_tasks: set[asyncio.Task] = set()
 
         self.message_router = MessageRouter(self.proxy)
         self.message_id_mapper = MessageIdMapper()
 
-        self.ack_awaiter: WaitingAck | None = None
         self.active_alarm_owner: ConnectionName | None = None
         self.active_alarm_owner_until: float = 0.0
         self._rx_buffers: dict[tuple[ConnectionName, int | str], bytearray] = {}
         self._consecutive_ack_timeouts: dict[tuple[ConnectionName, int | str], int] = {}
         self._pl31_decoder = PowerLink31MessageDecoder()
+        self._message_builder = MessageBuilder(self.proxy)
 
         self._unsubscribe_listeners: list[Callable] = []
+
+    @property
+    def ack_awaiter(self) -> WaitingAck | None:
+        """Return active ACK awaiter (ALARM link first, then any active link)."""
+        alarm_awaiter = self._pipelines[ConnectionName.ALARM].ack_awaiter
+        if alarm_awaiter is not None:
+            return alarm_awaiter
+        for pipeline in self._pipelines.values():
+            if pipeline.ack_awaiter is not None:
+                return pipeline.ack_awaiter
+        return None
+
+    @ack_awaiter.setter
+    def ack_awaiter(self, value: WaitingAck | None):
+        """Set or clear ACK awaiter on the corresponding link pipeline."""
+        if value is None:
+            for pipeline in self._pipelines.values():
+                pipeline.ack_awaiter = None
+        elif pipeline := self._pipelines.get(value.source):
+            pipeline.ack_awaiter = value
+
+    def clear_ack_awaiter(self, source: ConnectionName, client_id: int | str):
+        """Clear ACK awaiter and release RTS for a disconnected link."""
+        pipeline = self._pipelines.get(source)
+        if (
+            pipeline
+            and pipeline.ack_awaiter
+            and pipeline.ack_awaiter.source_client_id == client_id
+        ):
+            pipeline.ack_awaiter = None
+            pipeline.rts.set()
 
     async def start(self, send_message_callback: Callable):
         """Start flow manager."""
@@ -149,15 +205,17 @@ class FlowManager:
             )
         ]
 
-        # Start message queue processors
+        # Start message queue processors (1 receiver + 1 sender per link)
         self.message_receiver_task = self.proxy.loop.create_task(
             self._receive_queue_processor(), name="Flow Manager Receive Queue Processor"
         )
-        self.message_sender_task = self.proxy.loop.create_task(
-            self._send_queue_processor(), name="Flow Manager Send Queue Processor"
-        )
+        for conn_name, pipeline in self._pipelines.items():
+            pipeline.rts.set()
+            pipeline.task = self.proxy.loop.create_task(
+                self._send_queue_processor(pipeline),
+                name=f"Flow Manager Send Queue Processor ({conn_name})",
+            )
 
-        self.rts.set()
         self.pending_has_connected.set()
 
         _LOGGER.info("Started Flow Manager")
@@ -169,8 +227,14 @@ class FlowManager:
         for unsub in self._unsubscribe_listeners:
             unsub()
 
-        if self.message_sender_task and not self.message_sender_task.done():
-            self.message_sender_task.cancel()
+        for task in list(self._deferred_tasks):
+            if not task.done():
+                task.cancel()
+        self._deferred_tasks.clear()
+
+        for pipeline in self._pipelines.values():
+            if pipeline.task and not pipeline.task.done():
+                pipeline.task.cancel()
 
         if self.message_receiver_task and not self.message_receiver_task.done():
             self.message_receiver_task.cancel()
@@ -391,11 +455,10 @@ class FlowManager:
                 if connection_info.send_non_pl31_messages:
                     # Reassemble/split concatenated or fragmented raw 0x0d..0x0a frames
                     raw_frames = self._extract_raw_frames(source, client_id, data)
-                    builder = MessageBuilder(self.proxy)
                     for raw_frame in raw_frames:
                         try:
                             decoded_messages.append(
-                                builder.message_preprocessor(raw_frame)
+                                self._message_builder.message_preprocessor(raw_frame)
                             )
                         except (ValueError, IndexError) as ex:
                             _LOGGER.warning(
@@ -481,11 +544,16 @@ class FlowManager:
                             # Visonic acknowledged the alarm response; release turn for HA
                             self.release_alarm_transaction()
 
+                    source_pipeline = self._pipelines.get(source)
+                    current_awaiter = (
+                        source_pipeline.ack_awaiter if source_pipeline else None
+                    )
+
                     # EXPERIMENTAL - If waiting ack from a connection and get a message, release ACK wait
                     if (
-                        self.ack_awaiter
-                        and self.ack_awaiter.source == source
-                        and self.ack_awaiter.source_client_id == client_id
+                        current_awaiter
+                        and current_awaiter.source == source
+                        and current_awaiter.source_client_id == client_id
                         and decoded_message.msg_type in [VIS_BBA, ADM_CID]
                     ):
                         _LOGGER.info(
@@ -493,58 +561,62 @@ class FlowManager:
                             source,
                             extra=MsgLogLevel.L5,
                         )
-                        self.ack_awaiter = None
-                        self.release_send_queue()
+                        source_pipeline.ack_awaiter = None
+                        self.release_send_queue(source)
 
                     # If waiting ack and receive ack, set RTS
                     elif (
-                        not self.is_rts  # Waiting for ACK
+                        source_pipeline
+                        and not source_pipeline.rts.is_set()  # Waiting for ACK
                         and decoded_message.msg_type
                         in [VIS_ACK, ADM_ACK, NAK]  # And this is an ACK message
                     ):
                         # Is it our awaited ACK?
                         if (
-                            self.ack_awaiter
-                            and source == self.ack_awaiter.source
-                            and client_id == self.ack_awaiter.source_client_id
+                            current_awaiter
+                            and source == current_awaiter.source
+                            and client_id == current_awaiter.source_client_id
                             and (
                                 (
                                     # Only match msg id if MATCH_ACK_MSG_ID is true - EXPERIMENTAL
-                                    decoded_message.msg_id == self.ack_awaiter.msg_id
+                                    decoded_message.msg_id == current_awaiter.msg_id
                                     or not self.proxy.config.MATCH_ACK_MSG_ID
                                 )
                                 or (
                                     # Sometimes Visonic gets out of sync and Alarm sends ACK 1 higher than Visonic waiting for
                                     source == ConnectionName.ALARM
-                                    and self.ack_awaiter.desination
+                                    and current_awaiter.desination
                                     == ConnectionName.VISONIC
-                                    and decoded_message.msg_id > self.ack_awaiter.msg_id
+                                    and decoded_message.msg_id > current_awaiter.msg_id
                                 )
                                 or (
                                     # ACKs comming from the Alarm Monitor are not Powerlink messages and therefore have no message id
                                     # This overcomes that
                                     source == ConnectionName.ALARM_MONITOR
-                                    and self.ack_awaiter.desination == ConnectionName.ALARM
+                                    and current_awaiter.desination
+                                    == ConnectionName.ALARM
                                     and decoded_message.msg_id == 0
                                 )
                                 or (
                                     # Sometimes HA sent messages get out of sync and Alarm sends ACK 1 higher than HA waiting for
                                     source == ConnectionName.ALARM
-                                    and self.ack_awaiter.desination
+                                    and current_awaiter.desination
                                     == ConnectionName.ALARM_MONITOR
-                                    and decoded_message.msg_id > self.ack_awaiter.msg_id
+                                    and decoded_message.msg_id > current_awaiter.msg_id
                                 )
                             )
                         ):
                             # Set the destination info for the DATA RECEIVED event
                             # So the router knows where to forward it to
-                            destination = self.ack_awaiter.desination
-                            destination_client_id = self.ack_awaiter.destination_client_id
+                            destination = current_awaiter.desination
+                            destination_client_id = (
+                                current_awaiter.destination_client_id
+                            )
 
                             _LOGGER.info(
                                 "Received awaited ACK for %s %s from %s %s for msg id %s",
-                                self.ack_awaiter.desination,
-                                self.ack_awaiter.destination_client_id,
+                                current_awaiter.desination,
+                                current_awaiter.destination_client_id,
                                 source,
                                 client_id,
                                 decoded_message.msg_id,
@@ -554,18 +626,18 @@ class FlowManager:
                             # This is accepted above if 1 out
                             # It is expected that ACKs from Alarm Monitor will have a message id of 0 as non powerlink message
                             # so dont log if that is the case
-                            if decoded_message.msg_id != self.ack_awaiter.msg_id and not (
+                            if decoded_message.msg_id != current_awaiter.msg_id and not (
                                 source == ConnectionName.ALARM_MONITOR
                                 and decoded_message.msg_id == 0
                             ):
                                 _LOGGER.info(
                                     "ACK was out of sync with awaiter. ACK: %s, WAITER: %s",
                                     decoded_message.msg_id,
-                                    self.ack_awaiter.msg_id,
+                                    current_awaiter.msg_id,
                                     extra=MsgLogLevel.L5,
                                 )
                             # Reset awaiting ack
-                            self.ack_awaiter = None
+                            source_pipeline.ack_awaiter = None
 
                     # Send message to listeners
                     self.proxy.events.fire_event(
@@ -597,8 +669,19 @@ class FlowManager:
                         )
                     )
 
-                    if not self.ack_awaiter:
-                        self.release_send_queue()
+                    if (
+                        source == ConnectionName.ALARM
+                        and origin_owner == ConnectionName.ALARM_MONITOR
+                        and decoded_message.msg_type == VIS_BBA
+                        and self.get_active_alarm_owner()
+                        == ConnectionName.ALARM_MONITOR
+                    ):
+                        # Release HA transaction ownership once the panel reply has been routed
+                        # so subsequent unsolicited panel events are not hidden from Visonic.
+                        self.release_alarm_transaction()
+
+                    if source_pipeline and not source_pipeline.ack_awaiter:
+                        self.release_send_queue(source)
             except asyncio.CancelledError:
                 raise
             except Exception as ex:  # noqa: BLE001
@@ -610,13 +693,22 @@ class FlowManager:
             finally:
                 self.receive_queue.task_done()
 
+    async def _requeue_after_transaction(
+        self, pipeline: _LinkSendPipeline, priority: int, queue_entry: QueuedMessage
+    ):
+        """Wait for active Visonic transaction to finish without blocking other messages."""
+        remaining = self.active_alarm_owner_until - time.monotonic()
+        if remaining > 0:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.transaction_idle.wait(), timeout=remaining)
+        await pipeline.queue.put((priority, queue_entry))
+
     async def queue_message(
         self,
         message: RoutableMessage,
-        # message: PowerLink31Message | NonPowerLink31Message,
         requires_ack: bool = True,
     ):
-        """Add message to send queue for processing."""
+        """Add message to destination link send queue (or fast-send ACKs)."""
 
         _LOGGER.debug(
             "Queuing Message to %s: %s",
@@ -624,13 +716,13 @@ class FlowManager:
             message,
         )
 
-        # ACKs should always take highest priority
-        # Then in source order
-        # if message.message.msg_type in [VIS_ACK, ADM_ACK, NAK]:
-        #    priority = 0
-        # else:
-        priority = self.proxy.clients.get_connection_priority(
-            message.source, message.source_client_id
+        is_ack = message.message.msg_type in (VIS_ACK, ADM_ACK, NAK)
+        priority = (
+            0
+            if is_ack
+            else self.proxy.clients.get_connection_priority(
+                message.source, message.source_client_id
+            )
         )
 
         queue_entry = QueuedMessage(
@@ -643,20 +735,42 @@ class FlowManager:
             origin_owner=message.origin_owner,
             requires_ack=requires_ack,
         )
-        await self.sender_queue.put((priority, queue_entry))
+
+        # Fast-path ACKs directly when destination is already CONNECTED so they are
+        # never delayed behind outbound VIS_BBA traffic or an active ACK wait.
+        if is_ack:
+            connection_info = self.proxy.clients.get_client(
+                queue_entry.destination, queue_entry.destination_client_id
+            )
+            if connection_info and connection_info.status == ConnectionStatus.CONNECTED:
+                if queue_entry.destination_client_id == 0:
+                    queue_entry.destination_client_id = connection_info.id
+                await self._send_message(queue_entry)
+                self.proxy.events.fire_event(
+                    Event(
+                        queue_entry.destination,
+                        EventType.DATA_SENT,
+                        queue_entry.destination_client_id,
+                        queue_entry.message.data,
+                    )
+                )
+                return True
+
+        pipeline = self._pipelines.get(
+            message.destination, self._pipelines[ConnectionName.ALARM]
+        )
+        await pipeline.queue.put((priority, queue_entry))
         return True
 
-    async def _send_queue_processor(self):
-        """Process send queue."""
+    async def _send_queue_processor(self, pipeline: _LinkSendPipeline):
+        """Process send queue for a single destination link."""
         while True:
-            # Wait until RTS
-            await self.rts.wait()
+            # Wait until this link's RTS is set
+            await pipeline.rts.wait()
 
-            queue_message = await self.sender_queue.get()
+            priority, message = await pipeline.queue.get()
             try:
-                message: QueuedMessage = queue_message[1]
-
-                _LOGGER.debug("Retrieved from Send Queue: %s", message)
+                _LOGGER.debug("Retrieved from Send Queue (%s): %s", pipeline.name, message)
                 # A destination client id of 0 is send to first connection
                 # get_connection_info will return the first client connection is passed 0 as client_id
                 connection_info = self.proxy.clients.get_client(
@@ -698,18 +812,20 @@ class FlowManager:
                             continue
 
                     # Avoid interleaving HA requests into an active Visonic/mobile app transaction
+                    # without blocking Visonic->Alarm or ACKs in the Alarm pipeline.
                     if (
                         message.source == ConnectionName.ALARM_MONITOR
                         and message.destination == ConnectionName.ALARM
                         and message.message.msg_type == VIS_BBA
                         and self.get_active_alarm_owner() == ConnectionName.VISONIC
                     ):
-                        remaining = self.active_alarm_owner_until - time.monotonic()
-                        if remaining > 0:
-                            with contextlib.suppress(TimeoutError):
-                                await asyncio.wait_for(
-                                    self.transaction_idle.wait(), timeout=remaining
-                                )
+                        task = self.proxy.loop.create_task(
+                            self._requeue_after_transaction(pipeline, priority, message),
+                            name="Defer HA->Alarm during Visonic transaction",
+                        )
+                        self._deferred_tasks.add(task)
+                        task.add_done_callback(self._deferred_tasks.discard)
+                        continue
 
                     if (
                         message.destination == ConnectionName.ALARM
@@ -736,8 +852,8 @@ class FlowManager:
                         and message.requires_ack
                         and connection_info.requires_ack
                     ):
-                        # Hold which connection requires the ACK we receive
-                        self.ack_awaiter = WaitingAck(
+                        # Hold which connection requires the ACK we receive on this link
+                        pipeline.ack_awaiter = WaitingAck(
                             message.destination,
                             message.destination_client_id,
                             message.source,
@@ -760,14 +876,14 @@ class FlowManager:
                 raise
             except Exception as ex:  # noqa: BLE001
                 _LOGGER.error(
-                    "Unhandled error in send queue processor: %s\n%s",
+                    "Unhandled error in send queue processor (%s): %s\n%s",
+                    pipeline.name,
                     ex,
                     traceback.format_exc(),
                 )
             finally:
                 # Message done even if not sent due to no clients
-                self.sender_queue.task_done()
-            await asyncio.sleep(0.001)
+                pipeline.queue.task_done()
 
     async def _send_message(self, queued_message: QueuedMessage) -> int | None:
         """Send message.
@@ -799,9 +915,7 @@ class FlowManager:
                     if queued_message.source == ConnectionName.CM:
                         _LOGGER.debug("Sending : %s", queued_message)
 
-                    queued_message.message = MessageBuilder(
-                        self.proxy
-                    ).build_powerlink31_message(
+                    queued_message.message = self._message_builder.build_powerlink31_message(
                         msg_id,
                         queued_message.message.data,
                         queued_message.message.msg_type == VIS_ACK,
@@ -852,9 +966,7 @@ class FlowManager:
                             )
 
                     if translated_id is not None and translated_id != pl_msg.msg_id:
-                        queued_message.message = MessageBuilder(
-                            self.proxy
-                        ).build_powerlink31_message(
+                        queued_message.message = self._message_builder.build_powerlink31_message(
                             translated_id,
                             pl_msg.data,
                             is_ack=pl_msg.msg_type == VIS_ACK,
@@ -877,22 +989,35 @@ class FlowManager:
 
     @property
     def is_rts(self):
-        """Return if connection ready to send."""
-        return self.rts.is_set()
+        """Return if all link pipelines are ready to send."""
+        return all(pipeline.rts.is_set() for pipeline in self._pipelines.values())
 
-    def hold_send_queue(self):
-        """Hold send queue."""
-        self.rts.clear()
+    def is_rts_for(self, name: ConnectionName) -> bool:
+        """Return if a specific link pipeline is ready to send."""
+        pipeline = self._pipelines.get(name)
+        return pipeline.rts.is_set() if pipeline else True
 
-    def release_send_queue(self):
-        """Release send queue."""
-        self.rts.set()
+    def hold_send_queue(self, name: ConnectionName | None = None):
+        """Hold send queue for a specific link (or ALARM by default)."""
+        target = name or ConnectionName.ALARM
+        if pipeline := self._pipelines.get(target):
+            pipeline.rts.clear()
+
+    def release_send_queue(self, name: ConnectionName | None = None):
+        """Release send queue for a specific link (or all links if None)."""
+        if name is not None:
+            if pipeline := self._pipelines.get(name):
+                pipeline.rts.set()
+        else:
+            for pipeline in self._pipelines.values():
+                pipeline.rts.set()
 
     async def wait_for_ack(self, name: ConnectionName, client_id: str, message_id: int):
-        """Wait for ack notification."""
-        # Called to set wait
-        # log_message("%s %s-%s waiting for ACK", name, client_id, message_id, level=3)
-        self.hold_send_queue()
+        """Wait for ack notification on the target link pipeline."""
+        pipeline = self._pipelines.get(name)
+        if not pipeline:
+            return
+        self.hold_send_queue(name)
 
         # Create timeout event
         timeout = self.proxy.events.fire_event_later(
@@ -904,7 +1029,7 @@ class FlowManager:
                 event_data={"msg_id": message_id},
             ),
         )
-        await self.rts.wait()
+        await pipeline.rts.wait()
         timeout.cancel()
 
     def get_active_alarm_owner(self) -> ConnectionName | None:
@@ -938,8 +1063,9 @@ class FlowManager:
             event.event_data.get("msg_id", "UNKOWN"),
             extra=MsgLogLevel.L3,
         )
-        self.ack_awaiter = None
-        self.release_send_queue()
+        if pipeline := self._pipelines.get(event.name):
+            pipeline.ack_awaiter = None
+        self.release_send_queue(event.name)
 
         if event.name == ConnectionName.ALARM and event.client_id is not None:
             key = (event.name, event.client_id)

@@ -3,10 +3,11 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+import contextlib
 import datetime as dt
 import itertools
 import logging
-from socket import AF_INET
+from socket import AF_INET, IPPROTO_TCP, TCP_NODELAY
 import time
 
 from ..const import LOGGER_NAME, VIS_ACK, ConnectionName, MsgLogLevel
@@ -140,6 +141,10 @@ class ServerConnection:
 
     def client_connected(self, transport: asyncio.Transport):
         """Handle connection callback."""
+        sock = transport.get_extra_info("socket")
+        if sock is not None and hasattr(sock, "setsockopt"):
+            with contextlib.suppress(OSError):
+                sock.setsockopt(IPPROTO_TCP, TCP_NODELAY, 1)
 
         # Add client to clients tracker
         client_ip = self.get_client_ip(transport)

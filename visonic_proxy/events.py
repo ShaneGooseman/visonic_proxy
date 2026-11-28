@@ -103,7 +103,28 @@ class Events:
         return not had_error
 
     def fire_event(self, event: Event) -> bool:
-        """Notify event to all listeners."""
+        """Notify event to all listeners, avoiding task creation for sync-only handlers."""
+        event_ids = (f"all__{event.event_type}", f"{event.name}__{event.event_type}")
+        callbacks = [
+            cb
+            for event_id in event_ids
+            for cb in self.listeners.get(event_id, ())
+        ]
+        if not callbacks:
+            return True
+
+        if not any(inspect.iscoroutinefunction(cb) for cb in callbacks):
+            had_error = False
+            for callback in callbacks:
+                try:
+                    _LOGGER.debug("Firing Event (sync): %s - %s", event.event_type, callback)
+                    callback(event)
+                except Exception as ex:  # noqa: BLE001
+                    had_error = True
+                    _LOGGER.error("Error dispatching event %s: %s", event.event_type, ex)
+                    _LOGGER.error(traceback.format_exc())
+            return not had_error
+
         task = self._loop.create_task(
             self._async_fire_event(event), name=f"Fire Event - {event.event_type}"
         )
