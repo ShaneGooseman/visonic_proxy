@@ -29,7 +29,20 @@ class Config:
     ALARM_MONITOR_PORT = 5002
     WEBSOCKET_PORT = 8082
     WEBSERVER_PORT = 8443
+    # Second panel facing HTTPS port. PowerLink 3.1 panels upload PIR camera film
+    # frames (/scripts/pir_film.php) here; set to 0 to listen on WEBSERVER_PORT only.
+    WEBSERVER_ALT_PORT = 8442
     SSL_CERT_PATH = "certs"  # path based from dir of this file
+
+    # Panel <-> proxy HTTP limits. Film frames are the largest bodies the panel sends,
+    # so the body budget is much larger than the header budget.
+    HTTP_HEADER_TIMEOUT = 2  # seconds to receive a request line and headers
+    HTTP_BODY_TIMEOUT = 30  # seconds to receive a whole request body
+    HTTP_MAX_REQUESTS = 100  # max requests served on one panel TLS connection
+
+    # Forwarding budgets to PowerManage. Status polls must stay snappy, uploads may not.
+    FORWARD_TIMEOUT = 2  # /scripts/update.php polls
+    UPLOAD_FORWARD_TIMEOUT = 20  # camera film/image uploads
 
     VISONIC_RECONNECT_INTERVAL = 10  # Freq CM will reconnect Visonic after disconnect
     KEEPALIVE_TIMER = 32  # Send Keepalive if no messages in 30 seconds

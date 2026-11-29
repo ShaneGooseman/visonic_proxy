@@ -111,7 +111,11 @@ def _parse_path(path):
     return path[:index], parse_qs(path[index + 1 :])
 
 
-MAX_CONTENT_LENGTH = 5 * 1024 * 1024  # 5 MiB safety limit against OOM/DoS
+# Safety limit against OOM/DoS. PIR film frames are uploaded one per request, but a
+# panel may also send a whole film in a single body, so keep some head room.
+MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16 MiB
+
+CONTINUE_RESPONSE = b"HTTP/1.1 100 Continue\r\n\r\n"
 
 
 class HttpBadRequestError(Exception):
@@ -122,11 +126,43 @@ class HttpPayloadTooLargeError(Exception):
     """Raised when an incoming HTTP request exceeds MAX_CONTENT_LENGTH."""
 
 
+async def _read_chunked_body(
+    reader: asyncio.StreamReader, timeout: float, max_content_length: int
+) -> bytes | None:
+    """Read a Transfer-Encoding: chunked body, honouring max_content_length."""
+    body = bytearray()
+    while True:
+        line = await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout)
+        if not line:
+            raise HttpBadRequestError("Truncated chunked body")
+        size_token = line.strip().split(b";", 1)[0].strip()
+        try:
+            chunk_size = int(size_token, 16)
+        except ValueError as ex:
+            raise HttpBadRequestError("Invalid chunk size") from ex
+        if chunk_size < 0:
+            raise HttpBadRequestError("Negative chunk size")
+        if chunk_size == 0:
+            # Consume optional trailers up to the terminating empty line.
+            while True:
+                trailer = await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout)
+                if not trailer or trailer == b"\r\n":
+                    return bytes(body) or None
+        if len(body) + chunk_size > max_content_length:
+            raise HttpPayloadTooLargeError(
+                f"Chunked body exceeds limit {max_content_length}"
+            )
+        body.extend(await asyncio.wait_for(reader.readexactly(chunk_size), timeout))
+        await asyncio.wait_for(reader.readexactly(2), timeout)  # trailing CRLF
+
+
 async def http_parser(
     reader: asyncio.StreamReader,
     timeout: float,
     http_trace: bool = True,
     max_content_length: int = MAX_CONTENT_LENGTH,
+    body_timeout: float | None = None,
+    writer: asyncio.StreamWriter | None = None,
 ) -> HttpRequest | None:
     try:
         line = await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout)
@@ -156,25 +192,40 @@ async def http_parser(
         key, value = decoded_line.split(":", 1)
         headers.add(key.strip(), value.strip())
 
-    raw_content_length = headers.get("content-length")
-    if raw_content_length is not None:
-        try:
-            content_length = int(raw_content_length)
-        except ValueError as ex:
-            raise HttpBadRequestError("Invalid Content-Length header") from ex
-        if content_length < 0:
-            raise HttpBadRequestError("Negative Content-Length header")
-        if content_length > max_content_length:
-            raise HttpPayloadTooLargeError(
-                f"Content-Length {content_length} exceeds limit {max_content_length}"
-            )
-    else:
-        content_length = -1
+    # Answer Expect: 100-continue so clients that wait for it send the body at all.
+    if (headers.get("expect") or "").lower() == "100-continue" and writer is not None:
+        writer.write(CONTINUE_RESPONSE)
+        await writer.drain()
 
-    if content_length > 0:
-        body = await asyncio.wait_for(reader.readexactly(content_length), timeout)
+    if body_timeout is None:
+        body_timeout = timeout
+
+    transfer_encoding = (headers.get("transfer-encoding") or "").lower()
+    if "chunked" in transfer_encoding:
+        body = await _read_chunked_body(reader, body_timeout, max_content_length)
+        content_length = len(body or b"")
     else:
-        body = None
+        raw_content_length = headers.get("content-length")
+        if raw_content_length is not None:
+            try:
+                content_length = int(raw_content_length)
+            except ValueError as ex:
+                raise HttpBadRequestError("Invalid Content-Length header") from ex
+            if content_length < 0:
+                raise HttpBadRequestError("Negative Content-Length header")
+            if content_length > max_content_length:
+                raise HttpPayloadTooLargeError(
+                    f"Content-Length {content_length} exceeds limit {max_content_length}"
+                )
+        else:
+            content_length = -1
+
+        if content_length > 0:
+            body = await asyncio.wait_for(
+                reader.readexactly(content_length), body_timeout
+            )
+        else:
+            body = None
 
     request = HttpRequest(monotonic(), method, path, query_params, version, headers, body)
     if http_trace:
@@ -182,7 +233,13 @@ async def http_parser(
     return request
 
 
-async def http_send_response(writer: asyncio.StreamWriter, request: HttpRequest, response: HttpResponse, http_trace: bool = True) -> HttpRequest:
+async def http_send_response(
+    writer: asyncio.StreamWriter,
+    request: HttpRequest,
+    response: HttpResponse,
+    http_trace: bool = True,
+    keep_alive: bool = False,
+) -> HttpRequest:
     http_status = HTTPStatus(response.status_code)
     headers = response.headers or HttpHeaders()
 
@@ -192,6 +249,7 @@ async def http_send_response(writer: asyncio.StreamWriter, request: HttpRequest,
     elif response.file_path:
         content_length = os.stat(response.file_path).st_size
     headers.set("content-length", content_length)
+    headers.set("connection", "keep-alive" if keep_alive else "close")
 
     if http_trace:
         dump_http_response(request, response)

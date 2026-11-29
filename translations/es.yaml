@@ -45,5 +45,7 @@ network:
     davesmeghead/visonic (Socket TCP — requiere modo WebSocket desactivado)
   8082/tcp: >-
     Home Assistant: integración msp1974/visonic_powerlink (WebSocket — requiere modo WebSocket activado)
+  8442/tcp: >-
+    Panel Visonic (HTTPS subidas de fotogramas de cámara) — solo para la alarma, no usar en la integración HA
   8443/tcp: >-
-    Panel Visonic (HTTPS / cámaras PIR) — solo para la alarma, no usar en la integración HA
+    Panel Visonic (HTTPS /scripts/update.php) — solo para la alarma, no usar en la integración HA

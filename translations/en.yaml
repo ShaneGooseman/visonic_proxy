@@ -45,5 +45,7 @@ network:
     integration (Socket TCP — requires WebSocket mode off)
   8082/tcp: >-
     Home Assistant: msp1974/visonic_powerlink integration (WebSocket — requires WebSocket mode on)
+  8442/tcp: >-
+    Visonic alarm panel (HTTPS camera film uploads) — panel only, do not use in HA integration
   8443/tcp: >-
-    Visonic alarm panel (HTTPS / PIR cameras) — panel only, do not use in HA integration
+    Visonic alarm panel (HTTPS /scripts/update.php — panel only, do not use in HA integration)

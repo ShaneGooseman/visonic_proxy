@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 try:
     from tests._stubs import install_missing_stubs
@@ -119,7 +119,7 @@ class TestWebserver(unittest.IsolatedAsyncioTestCase):
         """Blocking HTTP call must run in worker thread so asyncio tasks keep progressing."""
         ticks = 0
 
-        def slow_post(_request):
+        def slow_post(_request, _timeout):
             time.sleep(0.15)
             return FakeResponse({"ka_time": 10, "version": 3})
 
@@ -153,6 +153,103 @@ class TestWebserver(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(resp.headers.get("Content-Encoding"))
         self.assertIsNone(resp.headers.get("Transfer-Encoding"))
         self.assertEqual(int(resp.headers.get("Content-Length")), len(resp.body))
+
+
+class TestFilmUploads(unittest.IsolatedAsyncioTestCase):
+    """PIR camera film frames must be relayed, kept locally, and reported honestly."""
+
+    JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\xff\xd9"
+
+    async def asyncSetUp(self):
+        self.loop = asyncio.get_running_loop()
+        self.proxy = Proxy(self.loop, None)
+        self.proxy.config.PROXY_MODE = True
+        self.handler = MyHandler(self.proxy, request_connect=False)
+        self.images: list[Event] = []
+        self._unsub = self.proxy.events.subscribe(
+            ConnectionName.ALARM_MONITOR,
+            EventType.NEW_CAMERA_IMAGE,
+            self.images.append,
+        )
+        self._save_patch = patch.object(MyHandler, "_save_image_sync")
+        self._save_patch.start()
+
+    async def asyncTearDown(self):
+        self._save_patch.stop()
+        self._unsub()
+        Connect.request_connect = True
+
+    def _make_film_request(self) -> HttpRequest:
+        body = (
+            b"version: 1\r\nserial: 1234567\r\ncamera: 3\r\nframeNum: 0\r\n"
+            b"filesCount: 8\r\ndata: 26\r\n" + self.JPEG
+        )
+        headers = HttpHeaders()
+        headers.add("Host", "192.168.1.98:8443")
+        headers.add("Content-Length", str(len(body)))
+        return HttpRequest(
+            stamp=0.0,
+            method="POST",
+            path="/scripts/pir_film.php",
+            version="HTTP/1.1",
+            query_params={},
+            headers=headers,
+            body=body,
+        )
+
+    async def test_film_frame_is_forwarded_verbatim(self):
+        """The frame body must reach PowerManage unchanged and its status be relayed."""
+        request = self._make_film_request()
+        upstream = FakeResponse({"ok": 1})
+        upstream.content = b"stored"
+        session = MagicMock()
+        session.post.return_value = upstream
+        with patch.object(MyHandler, "_get_session", return_value=session):
+            resp = await self.handler.default(request)
+
+        sent = session.post.call_args
+        self.assertEqual(sent.kwargs["data"], request.body)
+        self.assertEqual(
+            sent.kwargs["timeout"], self.proxy.config.UPLOAD_FORWARD_TIMEOUT
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.body, b"stored")
+
+    async def test_update_poll_keeps_short_forward_timeout(self):
+        """Status polls must not inherit the long upload budget."""
+        session = MagicMock()
+        session.post.return_value = FakeResponse({"ka_time": 10, "version": 3})
+        with patch.object(MyHandler, "_get_session", return_value=session):
+            await self.handler.default(self._make_update_request())
+
+        sent = session.post.call_args
+        self.assertEqual(sent.kwargs["timeout"], self.proxy.config.FORWARD_TIMEOUT)
+
+    async def test_slow_powermanage_answers_502_but_keeps_the_image(self):
+        """A failed cloud upload must not be reported as 204 nor lose the HA image."""
+        self.handler._sync_forward_request = MagicMock(
+            side_effect=TimeoutError("timed out")
+        )
+
+        resp = await self.handler.default(self._make_film_request())
+        await asyncio.sleep(0.02)
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(len(self.images), 1)
+        self.assertEqual(self.images[0].event_data["data"], self.JPEG)
+
+    def _make_update_request(self) -> HttpRequest:
+        headers = HttpHeaders()
+        headers.add("Host", "52.58.105.181:8443")
+        return HttpRequest(
+            stamp=0.0,
+            method="POST",
+            path="/scripts/update.php",
+            version="HTTP/1.1",
+            query_params={},
+            headers=headers,
+            body=b"serial=123456",
+        )
 
 
 if __name__ == "__main__":

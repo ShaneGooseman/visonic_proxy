@@ -1,11 +1,11 @@
 # Visonic Proxy
 
-**English** | [Español](README.es.md) · *Last synced: 1.4.1*
+**English** | [Español](README.es.md) · *Last synced: 1.4.2*
 
 A proxy for Visonic PowerMaster alarms with a **PowerLink 3.1** module, so the Visonic mobile app (PowerManage) and Home Assistant can talk to the same panel at the same time.
 
 [![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.4.1-blue)
+![Version](https://img.shields.io/badge/version-1.4.2-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > **Fork notice:** this repository is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)** (upstream commit `7946a4c`, `v1.1.2`). Original copyright and licence notices are preserved: MIT for the project ([LICENSE](LICENSE)), Apache-2.0 for `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).
@@ -17,8 +17,8 @@ The upstream proxy works, but a panel is a single serial-ish resource with three
 - **Independent send pipeline per link** (`ALARM`, `VISONIC`, `ALARM_MONITOR`) plus fast-path ACKs, so WAN latency on the cloud no longer stalls the panel or Home Assistant.
 - **Non-blocking arbitration** between the Visonic app and Home Assistant, with isolated `msg_id` sequences per link and CRC16 recalculation.
 - **Protocol robustness**: TCP frame reassembly (PowerLink 3.1 and raw `0x0d..0x0a`), HELLO handling across reconnects, `TCP_NODELAY`, capped `ka_time`, graceful disconnect on shutdown, stale-link recovery after three ACK timeouts.
-- **Security hardening**: 5 MiB request limit, `400`/`413` validation, path-traversal guard for camera images, constant-time token compare, redacted secrets, persistent TLS certificates with `0600` keys.
-- **Quality gates**: 6 test suites (55 tests), Ruff, MyPy and a CI matrix on Python 3.12/3.13.
+- **Security hardening**: 16 MiB request limit, `400`/`413` validation, path-traversal guard for camera images, constant-time token compare, redacted secrets, persistent TLS certificates with `0600` keys.
+- **Quality gates**: 6 test suites (64 tests), Ruff, MyPy and a CI matrix on Python 3.12/3.13.
 
 Full comparison and evidence: **[docs/fork-changes.md](docs/fork-changes.md)**.
 
@@ -30,7 +30,7 @@ Full comparison and evidence: **[docs/fork-changes.md](docs/fork-changes.md)**.
 | [Visonic Alarm Panel](https://github.com/davesmeghead/visonic) — socket mode | `false` (Off) | **`5002`** |
 | [Visonic Powerlink](https://github.com/msp1974/visonic_powerlink) — WebSocket mode | `true` (On) | **`8082`** |
 
-Ports `5001` and `8443` belong to the panel (PowerLink 3.1 TCP and HTTPS); never use them in the Home Assistant integration.
+Ports `5001`, `8442` and `8443` belong to the panel (PowerLink 3.1 TCP and HTTPS, including PIR camera film uploads); never use them in the Home Assistant integration.
 
 Designed for **PowerMaster** panels only; tested with **PowerMaster 10** and **PowerMaster 30**. The project remains in beta.
 
@@ -59,7 +59,7 @@ Detail and environment-variable equivalents: [docs/install.md](docs/install.md#o
 ## Security
 
 - In WebSocket mode, set `websocket.auth_key` **and** enable `websocket.ssl` whenever port `8082` is reachable from outside the add-on; an empty key accepts any client.
-- Expose only the port your integration needs, and keep `5001`/`8443` inside your LAN.
+- Expose only the port your integration needs, and keep `5001`/`8442`/`8443` inside your LAN.
 - The proxy holds no Visonic credentials: it impersonates the panel towards PowerManage, so treat access to its ports as access to your alarm.
 
 ## Documentation

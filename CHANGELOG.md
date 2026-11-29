@@ -2,6 +2,20 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.2] - 2026-11-29
+
+### Fixed
+- **PIR camera images and app "new video" requests.** The panel film endpoint (`/scripts/pir_film.php`) is now served on a second panel-facing HTTPS port (**`8442`**, `WEBSERVER_ALT_PORT`) in addition to `8443`, so a frame the panel uploads there is relayed instead of dying with a connection refused. Set `WEBSERVER_ALT_PORT = 0` to listen on `8443` only.
+- Panel HTTPS transport now serves several requests per TLS connection (`HTTP_MAX_REQUESTS = 100`), honours `Connection: close` and sends an explicit `Connection` header, instead of advertising keep-alive and then hanging up on the second request.
+- Request bodies get their own budget (`HTTP_BODY_TIMEOUT = 30 s`) instead of sharing the 2 s header timeout, so a large or slowly delivered film frame is read and relayed rather than dropping the socket mid-upload.
+- `Expect: 100-continue` is answered with an interim `100 Continue`, and `Transfer-Encoding: chunked` bodies are reassembled instead of being forwarded empty.
+- Uploads to PowerManage use a dedicated forward budget (`UPLOAD_FORWARD_TIMEOUT = 20 s`) while `/scripts/update.php` polls keep `FORWARD_TIMEOUT = 2 s`. A failed upload now answers `502` and logs a warning instead of returning a silent `204`.
+- Camera frames are decoded and pushed to Home Assistant even when PowerManage is slow or unreachable, and the `RECEIVED CAMERA IMAGE` log line includes the body size.
+- Request body limit raised from 5 MiB to 16 MiB so a whole film sent in one body is not rejected with `413`.
+
+### Changed
+- Add-on publishes port `8442` (`config.yaml`, `translations/`, `scripts/start.sh`) and the docs list it next to `5001`/`8443` as panel-only.
+
 ## [1.4.1] - 2026-11-29
 
 ### Added

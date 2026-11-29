@@ -1,8 +1,8 @@
 # Instalación y configuración
 
-**Idioma:** Español | [English](../install.md) · **Sincronizado:** 1.4.1
+**Idioma:** Español | [English](../install.md) · **Sincronizado:** 1.4.2
 
-Esta guía lleva un panel PowerMaster con módulo PowerLink 3.1 hasta un proxy funcionando, bien como add-on de Home Assistant (recomendado) o en modo standalone/Docker. Los valores, defaults y puertos proceden de `config.yaml`, `visonic_proxy/const.py` y `rootfs/run.sh` en la versión 1.4.1.
+Esta guía lleva un panel PowerMaster con módulo PowerLink 3.1 hasta un proxy funcionando, bien como add-on de Home Assistant (recomendado) o en modo standalone/Docker. Los valores, defaults y puertos proceden de `config.yaml`, `visonic_proxy/const.py` y `rootfs/run.sh` en la versión 1.4.2.
 
 ## Requisitos
 
@@ -13,7 +13,7 @@ Esta guía lleva un panel PowerMaster con módulo PowerLink 3.1 hasta un proxy f
 
 ## Elige el modo primero
 
-El add-on abre los puertos `5001` y `8443` para el panel **siempre**. Solo conmuta el listener de Home Assistant:
+El add-on abre los puertos `5001`, `8442` y `8443` para el panel **siempre**. Solo conmuta el listener de Home Assistant:
 
 | Integración de Home Assistant | `websocket.enabled` | Puerto para la integración |
 | :--- | :--- | :--- |
@@ -21,7 +21,7 @@ El add-on abre los puertos `5001` y `8443` para el panel **siempre**. Solo conmu
 | **Visonic Alarm Panel** (`davesmeghead/visonic`) | `false` (Off) | **`5002`** (Socket TCP) |
 | **Visonic Powerlink** (`msp1974/visonic_powerlink`) | `true` (On) | **`8082`** (WebSocket) |
 
-> `5001` y `8443` son **exclusivos del panel**. No los introduzcas nunca en la integración de Home Assistant.
+> `5001`, `8442` y `8443` son **exclusivos del panel**. No los introduzcas nunca en la integración de Home Assistant.
 > El add-on se instala con `websocket.enabled: true`, así que en una instalación nueva el puerto `5002` está cerrado hasta que desactives el modo WebSocket. El modo Socket es la configuración recomendada.
 
 ## Instalar como add-on de Home Assistant
@@ -70,11 +70,11 @@ Entra en **Modo Instalador** con el **código de Instalador Maestro** (por defec
 
 El panel no debe poder alcanzar PowerManage directamente, o seguirá saltándose el proxy. El proxy sí habla con PowerManage por `5001`/`8443`, así que el bloqueo debe aplicarse **solo al panel** (control parental, regla de firewall o filtro de servicios de red sobre la IP del panel).
 
-- Mínimo: bloquea el tráfico saliente del panel a **`5001`** y **`8443`**.
+- Mínimo: bloquea el tráfico saliente del panel a **`5001`**, **`8442`** y **`8443`**.
 - **No** bloquees la salida de Home Assistant: el add-on la necesita para llegar a PowerManage.
 - Si el panel no conecta la primera vez, desconecta su cable Ethernet unos 30 s y vuelve a conectarlo; el log del proxy muestra cuándo se conecta el panel.
 
-Los forks antiguos documentaban el puerto `8442`; el proxy y PowerManage usan **`8443`** (`WEBSERVER_PORT` en `visonic_proxy/const.py`).
+El proxy sirve el mismo handler en `8443` (polling del panel, `/scripts/update.php`) y en `8442`, el puerto secundario del panel que el firmware PowerLink 3.1 puede usar para subir los fotogramas de la cámara PIR (`/scripts/pir_film.php`). Ambos son configurables: `WEBSERVER_PORT` y `WEBSERVER_ALT_PORT` (pon este último a `0` para escuchar solo en `8443`). Si las imágenes o el vídeo de la app nunca aparecen, comprueba que `8442` está publicado y accesible desde el panel.
 
 ## Conectar Home Assistant
 
@@ -105,7 +105,7 @@ scripts/build.sh
 scripts/start.sh
 ```
 
-La imagen usa el mismo entrypoint que el add-on, con `/data` como directorio de trabajo, y publica `5001`, `5002`, `8082` y `8443`.
+La imagen usa el mismo entrypoint que el add-on, con `/data` como directorio de trabajo, y publica `5001`, `5002`, `8082`, `8442` y `8443`.
 
 ## Resolución de problemas
 
@@ -116,6 +116,7 @@ La imagen usa el mismo entrypoint que el add-on, con `/data` como directorio de 
 | Desconexiones repetidas de PowerManage | Normalmente una sesión obsoleta del panel. Confirma que estás en 1.4.x (reensamblado de tramas y gestión de HELLO) y revisa el log con `message_log_level: 3`. |
 | El enlace muere tras ~2 min de silencio | El watchdog (`WATCHDOG_TIMEOUT = 120 s`) cerró un enlace sin tráfico recibido. Revisa la red local y la alimentación del panel. |
 | El cliente WebSocket recibe HTTP 401 | Se exige `Authorization: Bearer <websocket.auth_key>` y se compara completo. |
+| Las imágenes de cámara o el vídeo de la app nunca llegan | El panel sube los fotogramas a `/scripts/pir_film.php`. Comprueba que `8442` y `8443` están publicados y accesibles desde el panel, pon `message_log_level: 3` y busca `RECEIVED CAMERA IMAGE n of m`. Un `502` en el log significa que PowerManage no aceptó el fotograma; ver [architecture.md](architecture.md). |
 | Necesitas detalle de protocolo | Sube `message_log_level` a `4` o `5` y `log_level` a `debug`; vuelve a bajarlos después, son muy verbosos. |
 
 ## Ver también

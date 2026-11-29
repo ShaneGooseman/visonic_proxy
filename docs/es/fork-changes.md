@@ -1,14 +1,14 @@
 # Por qué este fork
 
-**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.1
+**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.2
 
-`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.1, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
+`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.2, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
 
 Nada de esto es una reescritura por reescribir: el objetivo del fork es que el proxy sobreviva a un uso concurrente real (app móvil de Visonic + Home Assistant + panel), que es justo donde el diseño upstream era más frágil.
 
 ## 1. Resumen
 
-| Área | Upstream `v1.1.2` | Este fork `1.4.1` | Evidencia |
+| Área | Upstream `v1.1.2` | Este fork `1.4.2` | Evidencia |
 | :--- | :--- | :--- | :--- |
 | Ruta de envío | Un único `sender_queue`, un `rts` y un `ack_awaiter` compartidos por todos los enlaces | Un `_LinkSendPipeline` (cola, `rts`, `ack_awaiter`) por enlace: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | Arbitraje HA vs cloud | Sin arbitraje: un ACK lento del cloud bloquea la única cola | Las peticiones de HA que llegan durante una transacción `VISONIC` se difieren sin bloquear ningún pipeline; la propiedad se libera en cuanto el panel responde | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -16,13 +16,13 @@ Nada de esto es una reescritura por reescribir: el objetivo del fork es que el p
 | `msg_id` | Secuencia compartida | Secuencias independientes por enlace con tablas de correlación acotadas y tramas reconstruidas (CRC16 y longitud recalculados) | `managers/message_id_mapper.py`, `flow_manager.py:918-969` |
 | Reensamblado de tramas | Sin reensamblado | Buffers PowerLink 3.1 y raw `0x0d..0x0a` por cliente, incluidos payloads con `0x0a` | `flow_manager.py:271`, `:337` |
 | Latencia de socket | Nagle activo en todos los sockets | `TCP_NODELAY` en el listener del panel y en el cliente del cloud | `connections/server.py:147`, `connections/client.py:118` |
-| Reenvío HTTPS | Nueva petición `requests` en cada polling | `requests.Session` persistente por hilo con pool de 4 conexiones | `connections/webserver.py:65-78` |
+| Reenvío HTTPS | Nueva petición `requests` en cada polling | `requests.Session` persistente por hilo con pool de 4 conexiones | `connections/webserver.py:69-86` |
 | Keepalive del panel | `ka_time` de upstream sin tocar | Limitado a 10 s para que el panel reconecte rápido tras reiniciar el proxy | `webserver.py:36`, `:175-177` |
 | Apagado | Cierre abrupto de sockets | `DISCONNECT_MESSAGE` limpio PowerLink 3.1 antes de cerrar, para que el panel retome el polling | `connections/manager.py:118-163` |
 | Enlaces obsoletos | Solo el watchdog de 120 s | Tres `ACK_TIMEOUT` consecutivos disparan `REQUEST_DISCONNECT` | `flow_manager.py:1072-1085` |
 | Higiene asíncrona | Bucles `asyncio.sleep`, temporizadores con `datetime` | `asyncio.Event` + `asyncio.wait_for`, `Queue.join()`, `time.monotonic()` | `connections/visonic_client.py:460-505`, `:222`, `connections/watchdog.py:73` |
-| Seguridad | Sin límite de tamaño, sin contención de rutas, comparación de token en claro, secretos en logs de depuración | Límite de 5 MiB (`413`), petición mal formada `400`, protección de path traversal con escritura no bloqueante, `hmac.compare_digest`, secretos redactados, clave con permisos `0600` | `httpserver/utils.py:114`, `httpserver/server.py:299-310`, `webserver.py:281-288`, `websocket.py:163`, `helpers/env.py:31-35`, `helpers/ssl.py:57-58` |
-| Tests y CI | Ninguno | 6 suites, 55 tests, Ruff, MyPy (15 módulos tipados), matriz Python 3.12/3.13 | `.github/workflows/ci.yml`, sección 10 |
+| Seguridad | Sin límite de tamaño, sin contención de rutas, comparación de token en claro, secretos en logs de depuración | Límite de 16 MiB (`413`), petición mal formada `400`, protección de path traversal con escritura no bloqueante, `hmac.compare_digest`, secretos redactados, clave con permisos `0600` | `httpserver/utils.py:116`, `httpserver/server.py:328-341`, `webserver.py:306-313`, `websocket.py:163`, `helpers/env.py:31-35`, `helpers/ssl.py:57-58` |
+| Tests y CI | Ninguno | 7 suites, 64 tests, Ruff, MyPy (15 módulos tipados), matriz Python 3.12/3.13 | `.github/workflows/ci.yml`, sección 10 |
 | Empaquetado | `setup.py` más una lista de dependencias duplicada | Un único `pyproject.toml` con versión dinámica desde `visonic_proxy.__VERSION__` | `pyproject.toml:29-33` |
 | Estructura | Plana | `docs/`, `scripts/`, `rootfs/`, `tests/` | árbol del repositorio |
 | UX del add-on | Opciones planas, sin traducciones | Opciones anidadas `websocket:` con compatibilidad, campo `password?`, traducciones ES/EN y `DOCS.md` del add-on | `config.yaml:24-40`, `helpers/env.py:117-126`, `translations/` |
@@ -51,14 +51,14 @@ PowerLink 3.1 espera `msg_id` secuenciales por enlace TCP. Con HA inyectando com
 - Tres `ACK_TIMEOUT` consecutivos en un enlace disparan `REQUEST_DISCONNECT` (`flow_manager.py:1072-1085`), cerrando un socket medio abierto en lugar de esperar al watchdog de 120 s.
 - `ConnectionManager.stop()` envía el `DISCONNECT_MESSAGE` PowerLink 3.1 a cada panel conectado (`manager.py:118-163`) para que el panel vuelva al polling HTTPS y reconecte por sí mismo al add-on reiniciado.
 - `SIGINT`/`SIGTERM` se gestionan en `run.py` con un apagado cooperativo de la tarea del runner y de `ConnectionManager.stop()`.
-- El modo stealth conserva su timeout de seguridad de 45 s (`const.py:39`): si Home Assistant nunca lo libera, el cloud se reconecta automáticamente.
+- El modo stealth conserva su timeout de seguridad de 45 s (`const.py:52`): si Home Assistant nunca lo libera, el cloud se reconecta automáticamente.
 
 ## 5. Refuerzo de seguridad
 
 | Corrección | Ubicación |
 | :--- | :--- |
-| Path traversal y truncado por `\r\n` en el tratamiento de imágenes de cámara, con la escritura fuera del event loop | `webserver.py:281-288` |
-| Límite de `Content-Length` de 5 MiB (`413`) y rechazo de peticiones mal formadas (`400`) | `httpserver/utils.py:114`, `httpserver/server.py:299-310` |
+| Path traversal y truncado por `\r\n` en el tratamiento de imágenes de cámara, con la escritura fuera del event loop | `webserver.py:306-313` |
+| Límite de `Content-Length` de 16 MiB (`413`) y rechazo de peticiones mal formadas (`400`) | `httpserver/utils.py:116`, `httpserver/server.py:328-341` |
 | Token Bearer comparado con `hmac.compare_digest`; `401` si no coincide | `websocket.py:154-172` |
 | Secretos redactados en los logs (`WEBSOCKET_AUTH_KEY`) | `helpers/env.py:15`, `:31-35`, `run.py:97` |
 | Certificados persistentes en `/data/certs`, número de serie criptográfico y clave privada `0600` | `helpers/ssl.py:12`, `:42`, `:57-58` |
@@ -70,7 +70,7 @@ Upstream usaba bucles `asyncio.sleep` para esperar respuestas y vaciar colas, lo
 
 ## 7. Puertas de calidad
 
-- `tests/` contiene seis suites: `test_concurrency_flow_and_mapper.py`, `test_p0_security_and_stability.py`, `test_p1_reliability_and_addon.py`, `test_p2_cleanup_and_events.py`, `test_storage_and_websocket.py`, `test_webserver.py`.
+- `tests/` contiene siete suites: `test_concurrency_flow_and_mapper.py`, `test_p0_security_and_stability.py`, `test_p1_reliability_and_addon.py`, `test_p2_cleanup_and_events.py`, `test_storage_and_websocket.py`, `test_webserver.py`, `test_httpserver_transport.py`.
 - La CI (`.github/workflows/ci.yml`) ejecuta `unittest`, `ruff check visonic_proxy` y `mypy` en Python 3.12 y 3.13.
 - El alcance de MyPy es una lista explícita de 15 módulos tipados, no todo el árbol (ver limitaciones).
 
@@ -103,11 +103,11 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Última verificación: **29-11-2026** (versión 1.4.1), Python 3.13.17:
+Última verificación: **29-11-2026** (versión 1.4.2), Python 3.13.17:
 
 | Comando | Resultado |
 | :--- | :--- |
-| `python -m unittest discover -s tests` | `Ran 55 tests` → `OK` |
+| `python -m unittest discover -s tests` | `Ran 64 tests` → `OK` |
 | `python -m ruff check visonic_proxy` | `All checks passed!` |
 | `python -m mypy …` (15 módulos) | `Success: no issues found in 15 source files` |
 
@@ -115,7 +115,7 @@ python -m mypy --ignore-missing-imports \
 
 | Corrección | Motivo |
 | :--- | :--- |
-| Puertos a bloquear a PowerManage `5001` y `8442` → **`5001` y `8443`** | El propio proxy habla con PowerManage por `8443` (`const.py`, `WEBSERVER_PORT`). |
+| Puertos a bloquear a PowerManage `5001` y `8442` → **`5001`, `8442` y `8443`** | El proxy habla con PowerManage por `8443` (`const.py`, `WEBSERVER_PORT`) y además sirve `8442` para las subidas de fotogramas de cámara del panel (`WEBSERVER_ALT_PORT`). |
 | «Requires Python 3.12» → **3.12+** (contenedor en 3.13) | `pyproject.toml` declara `>=3.12`; la imagen es `3.13-alpine3.21`. |
 | `./run.py` dentro de `visonic_proxy/` → **`python -m visonic_proxy.run`** | No existe `run.py` en la raíz del repositorio. |
 | `websocket_auth_key` / `websocket_ssl` → **`websocket.auth_key` / `websocket.ssl`** | El esquema del add-on se anidó en 1.3.0; los nombres planos solo sobreviven como entrada compatible. |

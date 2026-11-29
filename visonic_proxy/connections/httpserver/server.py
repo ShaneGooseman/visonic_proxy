@@ -191,7 +191,9 @@ class HttpResponseException(Exception):
 class HttpServer:
     def __init__(self, proxy: Proxy) -> None:
         self.proxy = proxy
-        self.read_timeout = 2
+        self.read_timeout = proxy.config.HTTP_HEADER_TIMEOUT
+        self.body_timeout = proxy.config.HTTP_BODY_TIMEOUT
+        self.max_requests_per_connection = proxy.config.HTTP_MAX_REQUESTS
         self._default_response_headers = HttpHeaders()
         self._static_routes = {}
         self._regex_routes = []
@@ -276,25 +278,52 @@ class HttpServer:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         try:
-            # while True:
-            request = await http_parser(reader, self.read_timeout, self._debug_http)
-            if request is None:
-                return
-            logger.debug("received request %s %s", request.method, request.path)
-
-            route, method = self._find_route(request)
-            if method:
-                logger.debug("found matching route %s calling method %s", route, method)
-                await self._process_request(writer, route, method, request)
-            else:
-                logger.warning(
-                    "unable to find any matching route for %s %s",
-                    request.method,
-                    request.path,
+            served = 0
+            while served < self.max_requests_per_connection:
+                try:
+                    request = await http_parser(
+                        reader,
+                        self.read_timeout,
+                        self._debug_http,
+                        body_timeout=self.body_timeout,
+                        writer=writer,
+                    )
+                except asyncio.exceptions.IncompleteReadError:
+                    if reader.at_eof():
+                        # Clean end of a keep-alive connection between requests.
+                        return
+                    raise
+                if request is None:
+                    return
+                served += 1
+                keep_alive = (
+                    self._wants_keep_alive(request)
+                    and served < self.max_requests_per_connection
                 )
-                response = self.build_http_404_response(request.method, request.path)
-                await self._send_response(writer, request, response)
-            return
+                logger.debug("received request %s %s", request.method, request.path)
+
+                route, method = self._find_route(request)
+                if method:
+                    logger.debug(
+                        "found matching route %s calling method %s", route, method
+                    )
+                    await self._process_request(
+                        writer, route, method, request, keep_alive=keep_alive
+                    )
+                else:
+                    logger.warning(
+                        "unable to find any matching route for %s %s",
+                        request.method,
+                        request.path,
+                    )
+                    response = self.build_http_404_response(
+                        request.method, request.path
+                    )
+                    await self._send_response(
+                        writer, request, response, keep_alive=keep_alive
+                    )
+                if not keep_alive:
+                    return
 
         except HttpBadRequestError as e:
             logger.warning("Malformed HTTP request: %s", e)
@@ -322,13 +351,23 @@ class HttpServer:
             with contextlib.suppress(OSError):
                 await writer.wait_closed()
 
+    @staticmethod
+    def _wants_keep_alive(request: HttpRequest) -> bool:
+        """Whether the client wants to reuse this connection for another request."""
+        connection = (request.headers.get("connection") or "").lower()
+        if request.version.upper() == "HTTP/1.0":
+            return "keep-alive" in connection
+        return "close" not in connection
+
     def build_http_404_response(self, _method: str, _path: str) -> HttpResponse:
         return HttpResponse(404)
 
     def build_http_500_response(self, _exception: Exception) -> HttpResponse:
         return HttpResponse(500)
 
-    async def _process_request(self, writer, route, method, request: HttpRequest):
+    async def _process_request(
+        self, writer, route, method, request: HttpRequest, keep_alive: bool = False
+    ):
         try:
             args = _convert_params(request, route, method)
             response = method(*args)
@@ -342,9 +381,9 @@ class HttpServer:
                     # TODO: by default we convert to json
                     body = json.dumps(response).encode("utf-8")
                     response = HttpResponse(200, None, body)
-            await self._send_response(writer, request, response)
+            await self._send_response(writer, request, response, keep_alive=keep_alive)
         except HttpResponseException as e:
-            await self._send_response(writer, request, e.response)
+            await self._send_response(writer, request, e.response, keep_alive=keep_alive)
         except Exception as e:
             logger.exception(
                 "got a %s failure during the execution of the request %s %s",
@@ -353,16 +392,18 @@ class HttpServer:
                 request.path,
             )
             response = self.build_http_500_response(e)
-            await self._send_response(writer, request, response)
+            await self._send_response(writer, request, response, keep_alive=False)
 
     async def _send_response(
-        self, writer, request: HttpRequest, response: HttpResponse
+        self, writer, request: HttpRequest, response: HttpResponse, keep_alive: bool = False
     ):
         if response.headers:
             response.headers.merge(self._default_response_headers)
         else:
             response.headers = self._default_response_headers
-        await http_send_response(writer, request, response, self._debug_http)
+        await http_send_response(
+            writer, request, response, self._debug_http, keep_alive=keep_alive
+        )
 
     def _find_route(self, request: HttpRequest):
         mapping = self._static_routes.get(f"{request.method}:{request.path}")

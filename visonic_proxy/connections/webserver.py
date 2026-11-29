@@ -88,7 +88,9 @@ class MyHandler:
                     session.close()
             self._sessions.clear()
 
-    def _sync_forward_request(self, request: HttpRequest) -> requests.Response:
+    def _sync_forward_request(
+        self, request: HttpRequest, timeout: float
+    ) -> requests.Response:
         """Forward request synchronously (executed in worker thread)."""
         session = self._get_session()
         return session.post(
@@ -97,16 +99,25 @@ class MyHandler:
             headers=request.headers,
             data=request.body,
             verify=False,
-            timeout=2,
+            timeout=timeout,
         )
 
-    async def forward_request(self, request: HttpRequest) -> requests.Response:
+    async def forward_request(
+        self, request: HttpRequest, timeout: float | None = None
+    ) -> requests.Response | None:
         """Forward request without blocking the asyncio event loop."""
+        if timeout is None:
+            timeout = self.proxy.config.FORWARD_TIMEOUT
         try:
-            return await asyncio.to_thread(self._sync_forward_request, request)
-        except (TimeoutError, requests.exceptions.ReadTimeout, OSError) as ex:
+            return await asyncio.to_thread(
+                self._sync_forward_request, request, timeout
+            )
+        except (TimeoutError, requests.exceptions.RequestException, OSError) as ex:
             _LOGGER.warning(
-                "HTTP connection timed out error sending to Visonic. %s", ex
+                "HTTP error sending %s to Visonic (timeout %ss): %s",
+                request.path,
+                timeout,
+                ex,
             )
             return None
 
@@ -194,18 +205,34 @@ class MyHandler:
                     headers = _copy_safe_headers(res.headers, len(resp))
                     return HttpResponse(200, headers, resp)
                 return await self.send_man_response()
-
             return await self.send_man_response()
-        if self.proxy.config.PROXY_MODE:
-            if res := await self.forward_request(request):
-                response = res.content
-                _LOGGER.info("RESPONSE: %s", response, extra=MsgLogLevel.L5)
 
-                if request.path == "/scripts/pir_film.php":
-                    await self.decode_image(request.body)
+        if not self.proxy.config.PROXY_MODE:
+            return None
 
-                headers = _copy_safe_headers(res.headers, len(res.content))
-                return HttpResponse(res.status_code, headers, res.content)
+        # Everything else is relayed verbatim: PIR camera film frames
+        # (/scripts/pir_film.php) and any future panel upload endpoint.
+        is_film_frame = request.path == "/scripts/pir_film.php"
+        res = await self.forward_request(
+            request, timeout=self.proxy.config.UPLOAD_FORWARD_TIMEOUT
+        )
+
+        # Keep the local copy (and the Home Assistant event) even when PowerManage
+        # is slow or unreachable, so a cloud hiccup does not lose the image.
+        if is_film_frame and request.body:
+            await self.decode_image(request.body)
+
+        if res is None:
+            _LOGGER.warning(
+                "PowerManage did not accept %s (%s bytes); answering 502 to the panel",
+                request.path,
+                len(request.body or b""),
+            )
+            return HttpResponse(502, None, b"upstream unavailable\n")
+
+        _LOGGER.info("RESPONSE: %s", res.content, extra=MsgLogLevel.L5)
+        headers = _copy_safe_headers(res.headers, len(res.content))
+        return HttpResponse(res.status_code, headers, res.content)
 
     @staticmethod
     def _sanitize_filename_part(value: object, default: str = "unknown") -> str:
@@ -254,9 +281,10 @@ class MyHandler:
                 frame_display = int(image_json["frameNum"]) + 1
 
         _LOGGER.info(
-            "RECEIVED CAMERA IMAGE %s of %s",
+            "RECEIVED CAMERA IMAGE %s of %s (%s body bytes)",
             frame_display,
             image_json["filesCount"],
+            len(data),
             extra=MsgLogLevel.L3,
         )
         _LOGGER.info("IMAGE INFO: %s", image_json, extra=MsgLogLevel.L5)
@@ -329,7 +357,6 @@ class MyHandler:
             )
             headers.add("Content-Type", "application/json")
             headers.add("Content-Length", len(bin_resp))
-            headers.add("Connection", "keep-alive")
             headers.add(
                 "Content-Security-Policy",
                 "default-src 'self'; frame-src 'self' https://*.google.com; style-src 'self' 'unsafe-inline' https://*.googleapis.com; font-src 'self' data: https:; connect-src 'self' ws://52.58.105.181 wss://52.58.105.181 https://*.google.com https://*.googleapis.com; script-src 'self' https://*.google.com https://*.googleapis.com 'unsafe-inline' 'unsafe-eval'; img-src 'self' https://*.google.com https://*.googleapis.com data: https://*.gstatic.com https://*.google.com",
@@ -350,7 +377,9 @@ class Webserver:
         """Init."""
         self.proxy = proxy
         self.port = self.proxy.config.WEBSERVER_PORT
+        self.alt_port = self.proxy.config.WEBSERVER_ALT_PORT
         self.http_server = HttpServer(proxy)
+        self.alt_http_server: HttpServer | None = None
         self.running: bool = True
         self.server_task: asyncio.Task
         self._handler: MyHandler | None = None
@@ -371,8 +400,30 @@ class Webserver:
         self.http_server.add_handler(self._handler)
         # start the server and serve/wait forever
         await self.http_server.start("0.0.0.0", self.port)
+
+        serve_tasks = [self.http_server.serve_forever()]
+
+        # Panel film/image uploads may use the secondary panel-facing port; serve
+        # the same handler there so frames are not lost to a connection refused.
+        if self.alt_port and self.alt_port != self.port:
+            try:
+                alt_server = HttpServer(self.proxy)
+                alt_server.add_handler(self._handler)
+                await alt_server.start("0.0.0.0", self.alt_port)
+            except Exception as ex:  # noqa: BLE001 - never block the main listener
+                _LOGGER.warning(
+                    "Unable to start HTTP server on port %s: %s", self.alt_port, ex
+                )
+            else:
+                self.alt_http_server = alt_server
+                _LOGGER.info(
+                    "Started HTTP server on port %s (panel camera uploads)",
+                    self.alt_port,
+                )
+                serve_tasks.append(alt_server.serve_forever())
+
         with contextlib.suppress(RuntimeError):
-            await self.http_server.serve_forever()
+            await asyncio.gather(*serve_tasks)
 
     async def start(self):
         """Start webserver."""
@@ -386,6 +437,10 @@ class Webserver:
         """Stop webserver."""
         with contextlib.suppress(RuntimeError):
             await self.http_server.close()
+        if self.alt_http_server is not None:
+            with contextlib.suppress(RuntimeError):
+                await self.alt_http_server.close()
+            self.alt_http_server = None
 
         if self._handler is not None:
             self._handler.close()

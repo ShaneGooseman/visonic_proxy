@@ -1,6 +1,6 @@
 # Visonic Proxy Add-on
 
-**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.1*
+**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.2*
 
 Proxy for Visonic PowerMaster (10 / 30) panels with a PowerLink 3.1 module, so
 Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.
@@ -13,8 +13,9 @@ Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.
 | **Visonic Alarm Panel** (`davesmeghead/visonic`) | `false` (Off) | **`5002`** (Socket TCP) |
 | **Visonic Powerlink** (`msp1974/visonic_powerlink`) | `true` (On) | **`8082`** (WebSocket) |
 
-> Ports **`5001`** and **`8443`** are exclusively for the physical Visonic alarm
-> panel (PowerLink 3.1). Do not enter them in your Home Assistant integration.
+> Ports **`5001`**, **`8442`** and **`8443`** are exclusively for the physical
+> Visonic alarm panel (PowerLink 3.1). Do not enter them in your Home Assistant
+> integration.
 >
 > The add-on ships with `websocket.enabled: true`; in that default only port
 > `8082` is open for Home Assistant. Turn it **off** to use socket mode.
