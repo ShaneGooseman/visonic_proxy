@@ -41,7 +41,8 @@ network:
   5001/tcp: >-
     Panel Visonic (PowerLink 3.1 TCP) — solo para la alarma, no usar en la integración HA
   5002/tcp: >-
-    Home Assistant: integración davesmeghead/visonic (Socket TCP — requiere modo WebSocket desactivado)
+    Home Assistant: integración ShaneGooseman/visonic (recomendada) o
+    davesmeghead/visonic (Socket TCP — requiere modo WebSocket desactivado)
   8082/tcp: >-
     Home Assistant: integración msp1974/visonic_powerlink (WebSocket — requiere modo WebSocket activado)
   8443/tcp: >-

@@ -1,101 +1,85 @@
 # Visonic Proxy
 
-> **Fork Notice & Attribution:** This repository is a fork of [msp1974/visonic_proxy](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)**.  
-> Original copyright and license notices (MIT as declared in `pyproject.toml`; Apache License 2.0 in `build.yaml` and `visonic_proxy/connections/httpserver/`) are preserved.
->
-> **Summary of modifications in this fork:**
-> - Improved concurrency between the Visonic mobile app (PowerManage) and Home Assistant, hardened add-on configuration/security/asyncio stability, modularized WebSocket client code, and added automated tests + CI.
-> - See [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
+**English** | [Español](README.es.md) · *Last synced: 1.4.1*
 
-A proxy for Visonic Alarms to allow panels with Powerlink 3.1 modules to be able to work with HomeAssistant and the Visonic apps at the same time.
+A proxy for Visonic PowerMaster alarms with a **PowerLink 3.1** module, so the Visonic mobile app (PowerManage) and Home Assistant can talk to the same panel at the same time.
 
-It is supported by the following HA integrations.
+[![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-1.4.1-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-- **Visonic Alarm Panel (socket mode, recommended)** - @ShaneGooseman https://github.com/ShaneGooseman/visonic *(fork of `davesmeghead/visonic`, specifically optimized for this `visonic_proxy` version)*
-- Visonic Alarm Panel for Home Assistant (socket mode) - @davesmeghead https://github.com/davesmeghead/visonic
-- Visonic Powerlink (websocket mode) - @msp1974 https://github.com/msp1974/visonic_powerlink
+> **Fork notice:** this repository is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)** (upstream commit `7946a4c`, `v1.1.2`). Original copyright and licence notices are preserved: MIT for the project ([LICENSE](LICENSE)), Apache-2.0 for `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).
 
-This is currently in beta, is designed to work with PowerMaster panels only and has been tested with the following panels.
-- Powermaster 10
-- Powermaster 30
+## Why this fork
 
+The upstream proxy works, but a panel is a single serial-ish resource with three peers of very different latency: the alarm on the LAN, Home Assistant on the LAN and PowerManage over the WAN. This fork rebuilds the flow around that fact:
 
-It has a socket mode or websocket mode which can be configured in the addon configuration by turning off (socket mode) or on (websocket mode) the websocket mode option switch.
-- Socket port - 5002
-- Websocket port - 8082
+- **Independent send pipeline per link** (`ALARM`, `VISONIC`, `ALARM_MONITOR`) plus fast-path ACKs, so WAN latency on the cloud no longer stalls the panel or Home Assistant.
+- **Non-blocking arbitration** between the Visonic app and Home Assistant, with isolated `msg_id` sequences per link and CRC16 recalculation.
+- **Protocol robustness**: TCP frame reassembly (PowerLink 3.1 and raw `0x0d..0x0a`), HELLO handling across reconnects, `TCP_NODELAY`, capped `ka_time`, graceful disconnect on shutdown, stale-link recovery after three ACK timeouts.
+- **Security hardening**: 5 MiB request limit, `400`/`413` validation, path-traversal guard for camera images, constant-time token compare, redacted secrets, persistent TLS certificates with `0600` keys.
+- **Quality gates**: 6 test suites (55 tests), Ruff, MyPy and a CI matrix on Python 3.12/3.13.
+
+Full comparison and evidence: **[docs/fork-changes.md](docs/fork-changes.md)**.
+
+## Compatibility
+
+| Home Assistant integration | `websocket.enabled` | Port for HA |
+| :--- | :--- | :--- |
+| [Visonic Alarm Panel](https://github.com/ShaneGooseman/visonic) — socket mode, **recommended** (fork of `davesmeghead/visonic`, tuned for this proxy) | `false` (Off) | **`5002`** |
+| [Visonic Alarm Panel](https://github.com/davesmeghead/visonic) — socket mode | `false` (Off) | **`5002`** |
+| [Visonic Powerlink](https://github.com/msp1974/visonic_powerlink) — WebSocket mode | `true` (On) | **`8082`** |
+
+Ports `5001` and `8443` belong to the panel (PowerLink 3.1 TCP and HTTPS); never use them in the Home Assistant integration.
+
+Designed for **PowerMaster** panels only; tested with **PowerMaster 10** and **PowerMaster 30**. The project remains in beta.
+
+## Quick start (Home Assistant add-on)
+
+1. **Settings → Add-ons → Add-on Store → ⋮ → Repositories**: add `https://github.com/ShaneGooseman/visonic_proxy`, refresh and install **Visonic Proxy**.
+2. In **Configuration**, turn `websocket.enabled` **off** for socket mode (the shipped default is on).
+3. Point the panel at this add-on (`IP RCVR 2`, reporting `all *backup`) and block the panel's access to PowerManage.
+4. In Home Assistant, add the Visonic integration over **Ethernet** on port **`5002`**.
+
+Step-by-step panel setup, firewall details, standalone/Docker installs and troubleshooting: **[docs/install.md](docs/install.md)**.
+
+## Configuration
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `visonic_host` | `52.58.105.181` | PowerManage server the proxy connects to. |
+| `websocket.enabled` | `true` | `true` = WebSocket on `8082`, `false` = socket TCP on `5002`. |
+| `websocket.ssl` | `false` | TLS for the WebSocket listener (certificates in `/data/certs`). |
+| `websocket.auth_key` | empty | Bearer token required on the WebSocket handshake. |
+| `message_log_level` | `1` | `1` connections … `5` full protocol frames. |
+| `log_level` | `info` | `debug`, `info`, `warning`, `error`, `critical`. |
+
+Detail and environment-variable equivalents: [docs/install.md](docs/install.md#options).
+
+## Security
+
+- In WebSocket mode, set `websocket.auth_key` **and** enable `websocket.ssl` whenever port `8082` is reachable from outside the add-on; an empty key accepts any client.
+- Expose only the port your integration needs, and keep `5001`/`8443` inside your LAN.
+- The proxy holds no Visonic credentials: it impersonates the panel towards PowerManage, so treat access to its ports as access to your alarm.
 
 ## Documentation
 
-- [Message Flow & Concurrency Architecture (ES)](docs/message_flow.md) — visual diagrams of HTTPS polling, per-link pipelines, `msg_id` translation, HA/Visonic arbitration, and Stealth/Download mode.
-- [WebSocket Server Commands](docs/websocket_commands.md) — JSON API reference for WebSocket mode.
+| Document | For |
+| :--- | :--- |
+| [docs/install.md](docs/install.md) | Install, panel configuration, firewall, troubleshooting. |
+| [docs/architecture.md](docs/architecture.md) | Message flow, pipelines, arbitration, lifecycle. |
+| [docs/websocket-api.md](docs/websocket-api.md) | WebSocket JSON API reference. |
+| [docs/fork-changes.md](docs/fork-changes.md) | What differs from upstream and how it is verified. |
+| [docs/development.md](docs/development.md) | Tests, linters, CI and release checklist. |
 
-## Running Visonic Proxy
+Spanish versions live in [docs/es/](docs/es/) and next to each root document (`README.es.md`, `DOCS.es.md`).
 
-### Run as a HA addon
-
-Add the repository to your list of repositories - https://github.com/ShaneGooseman/visonic_proxy
-
-Refresh the list of addons
-
-Install through the Addons UI
-
-
-### Run standalone
-
-It is recommended to use a python venv.  Requires Python 3.12 and installation of the requirements.txt file.
-
-In visonic_proxy directory start the proxy server with
-```python
-./run.py
-```
-
-### Run as docker container
-
-Use `scripts/build.sh` to create a container image.
-
-Use `scripts/start.sh` to run the container.
-
-## Configuring Visonic Alarm To Work With Visonic Proxy
-
-This addon works as a proxy to a PowerManage server and requires you to have a PowerLink 3.1 module installed and configured to a monitor service.
-
-In order to use this addon, you need to tell your alarm to connect to it instead of the PowerManage server directly and then block access to the PowerManage server for your alarm on your network.
-
-### Configure via the Alarm Install app
-
-Log into your panel using the app.
-Select the Powerlink module and the configuration tab
-In the Central Station Reporting section set the below settings:
-
-- **Report Events to Central Station** - all *backup
-
-- **Receiver 2 IP** - [IP of your homeassistant server running this addon]
-
-### Configure via the Panel
-Go into Installer Mode on your panel.  You will need to use the Master Installer code (not the normal installer code).  This is default 9999, whereas the default installer code is 8888.  However, this may (should) have been changed by you or your installer.
-
-* Select Communication (option 04)
-* Select C.S Reporting (option 03)
-* Select Report Events (option 01)
-* Change to all *backup
-* Go back up to the C.S Reporting menu
-* Select IP RCVR 2 (option 22)
-* Enter the IP of your homeassistant server running this addon
-* Exit Installer Mode.
-
-NOTE: It is **not** recommended to remove the setting in Receiver IP 1 as this will allow you to still connect to the PowerManage monitor server directly in case of issues.
-
-### Blocking Panel Access
-
-In order for the panel to connect to this addon, you will need to stop it being able to connect to the PowerManage server.
-
-There are many ways to block access for your panel to the PowerManage server depending on your network equipment.  In my case, I use parental control to block access to the internet for the alarm panel.  However, you could also use port blocking (Network Services Filter) on a firewall.  You need (as a minimum) to block ports 5001 and 8442 from the panel to the internet.
-
-#### NOTES 
-* Depending on your equipment, you may need to disconnect your alarm ethernet cable for 30s and reconnect it in order for it to connect to the addon the first time.  You can see in the addon logs if the alarm has connected.
-* Do not block access for your HA instance to the PowerManage server as the addon connects to that.
+Checks: `python -m unittest discover -s tests -v` and `python -m ruff check visonic_proxy` must match CI; full MyPy invocation and release checklist in [docs/development.md](docs/development.md).
 
 ## Issues
 
-Please log issues on the github repository, providing useful logging where possible, along with what Visonic panel you have, firmware version of panel and powerlink module and a clear description of the issue.
+Please report them at <https://github.com/ShaneGooseman/visonic_proxy/issues>, including useful logs (`message_log_level: 3` or higher), the panel model, and the firmware versions of panel and PowerLink module.
 
+## Licence
+
+MIT for the project (© Mark Parker and contributors), Apache-2.0 for `visonic_proxy/connections/httpserver/`. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

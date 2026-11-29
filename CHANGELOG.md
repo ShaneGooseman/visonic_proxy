@@ -2,10 +2,34 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.1] - 2026-11-29
+
+### Added
+- Bilingual documentation set (English canonical, Spanish mirror): [`docs/install.md`](docs/install.md) (add-on, standalone and Docker install, panel configuration, firewall, troubleshooting), [`docs/development.md`](docs/development.md) (tests, linters, CI, documentation map, release checklist), `README.es.md`, `DOCS.es.md` and `docs/es/`.
+- [`docs/fork-changes.md`](docs/fork-changes.md): upstream (`7946a4c` / v1.1.2) vs this fork comparison with `file:line` evidence per area, verification commands and known limitations.
+- `LICENSE` (MIT) and `NOTICE` (Apache-2.0 attribution for `visonic_proxy/connections/httpserver/`), which were missing even though both licences were declared.
+
+### Changed
+- `README.md` rewritten as a landing page (why this fork, compatibility matrix, quick start, options, security, documentation index, licence) instead of carrying the upstream text verbatim; fork attribution condensed to a three-line notice.
+- `DOCS.md` (add-on Documentation tab) trimmed to the mode/port decision, the two setup paths and absolute links to the full docs; [`docs/websocket-api.md`](docs/websocket-api.md) rewrites the WebSocket reference with error shapes, async pushes and the real payload formats.
+- [`docs/architecture.md`](docs/architecture.md) (was `docs/message_flow.md`) translated to English and extended with a module map, lifecycle and a constants table; the Spanish version lives in `docs/es/architecture.md`.
+- `translations/en.yaml` and `translations/es.yaml` mention the recommended `ShaneGooseman/visonic` integration for port `5002`.
+
+### Removed
+- `docs/message_flow.md` and `docs/websocket_commands.md`; their content lives in [`docs/architecture.md`](docs/architecture.md) and [`docs/websocket-api.md`](docs/websocket-api.md).
+- `docs/README.md`; [`README.md`](README.md) lists every document and [`docs/development.md`](docs/development.md) records which document owns which fact.
+- `scripts/create_certs.sh`, which wrote to the pre-1.2.0 certificate location (`visonic_proxy/connections/httpserver/certs/`). Certificates are generated automatically in `/data/certs` (add-on) or `visonic_proxy/certs/` (standalone).
+
+### Fixed
+- Documentation stated PowerManage ports `5001` and `8442`; the proxy and PowerManage use `5001` and **`8443`** (`WEBSERVER_PORT`).
+- Python requirement stated 3.12 only, while the container runs 3.13 and `pyproject.toml` declares `>=3.12`; standalone instructions pointed at `./run.py` in a directory root that does not exist.
+- WebSocket documentation used the pre-1.3.0 flat option names (`websocket_auth_key`, `websocket_ssl`) and described camera images as binary frames; they are `new_image` JSON messages with a hex payload.
+- Removed the upstream in-progress note ("Are there any panel config items needed…") from the image documentation and replaced it with the verified behaviour plus an explicit *not verified* note about panel-side requirements.
+
 ## [1.4.0] - 2026-11-28
 
 ### Added
-- Visual message flow & concurrency architecture documentation in [docs/message_flow.md](docs/message_flow.md) (with Mermaid sequence and architecture diagrams), linked from `README.md`.
+- Visual message flow & concurrency architecture documentation (since renamed to `docs/architecture.md`; Mermaid sequence and architecture diagrams), linked from `README.md`.
 - Regression tests in `tests/test_concurrency_flow_and_mapper.py` covering per-link ACK isolation, non-blocking HA deferral during Visonic transactions, and `TCP_NODELAY`.
 
 ### Changed

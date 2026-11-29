@@ -1,12 +1,23 @@
-# Arquitectura y Flujo de Mensajes en `visonic_proxy`
+# Arquitectura y flujo de mensajes
+
+**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.1
 
 Este documento describe de forma visual cómo circulan los mensajes entre la **central de alarma (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** y el **cloud de Visonic PowerManage (`VISONIC`)**, incluyendo el control de concurrencia, la traducción de `msg_id` y la gestión de errores.
 
+Todo lo que sigue está verificado contra el código en la versión 1.4.1; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
+
 ---
 
-## 1. Visión general de conexiones y pipelines
+## 1. Conexiones y pipelines de envío
 
 El proxy actúa como intermediario TCP/HTTPS con **pipelines de envío independientes por cada enlace** (`ALARM`, `VISONIC`, `ALARM_MONITOR`). De este modo, la latencia WAN del cloud de Visonic no bloquea el tráfico LAN hacia la alarma ni hacia Home Assistant.
+
+| Enlace | Dirección | Transporte | Implementación |
+| :--- | :--- | :--- | :--- |
+| `ALARM` | central → proxy | TCP `:5001` (PowerLink 3.1) | `connections/server.py` (`ServerConnection`) |
+| `VISONIC` | proxy → cloud | TCP `:5001` (PowerLink 3.1) | `connections/client.py` (`ClientConnection`) |
+| `ALARM_MONITOR` | HA → proxy | TCP `:5002` (binario raw) o WebSocket `:8082` (JSON) | `server.py` + `flow_manager._extract_raw_frames`, o `connections/websocket.py` + `connections/visonic_client.py` |
+| — | central → proxy | HTTPS `:8443` (`/scripts/update.php`) | `connections/webserver.py` + `connections/httpserver/` |
 
 ```mermaid
 flowchart LR
@@ -52,11 +63,26 @@ flowchart LR
     PH --> HA_WS
 ```
 
+### Mapa de módulos
+
+| Módulo | Responsabilidad |
+| :--- | :--- |
+| `visonic_proxy/run.py` | Punto de entrada: resolución de configuración, logging, validación de certificados, `SIGINT`/`SIGTERM` y ciclo de vida de `ConnectionManager`. |
+| `connections/manager.py` | Abre los listeners (`ALARM`, HTTPS, `ALARM_MONITOR`), crea el cliente `VISONIC` por enlace de alarma y gestiona los modos stealth/download. |
+| `managers/flow_manager.py` | `receive_queue`, un `_LinkSendPipeline` por enlace, seguimiento de ACKs, reensamblado de tramas y arbitraje HA/Visonic. |
+| `managers/message_router.py` | Decide, por mensaje recibido, quién lo recibe (canal rápido, reenvío, copia pasiva, disparadores de download/stealth). |
+| `managers/message_id_mapper.py` | Secuencias `msg_id` independientes por enlace y recálculo de CRC16. |
+| `managers/command_manager.py` | Construye y envía los comandos propios del proxy (`e0` de estado, mensajes de INIT). |
+| `connections/webserver.py`, `connections/httpserver/` | Listener HTTPS, reenvío de `/scripts/update.php`, tope de `ka_time`, decodificación de imágenes de cámaras PIR. |
+| `connections/websocket.py`, `connections/visonic_client.py` | Modo WebSocket: API JSON, suscripciones y caché de estado del panel. |
+| `transcoders/` | Decodificación y construcción de mensajes B0/estándar, framing PowerLink 3.1 y CRC16. |
+| `helpers/` | Resolución de opciones del add-on y variables de entorno, rutas de certificados TLS y redacción de secretos. |
+
 ---
 
 ## 2. Arranque y conexión inicial (HTTPS + TCP)
 
-Antes de abrir el socket TCP en el puerto `5001`, el panel consulta periódicamente por HTTPS a `/scripts/update.php`. El proxy reenvía la consulta a PowerManage (reutilizando sesiones TLS persistentes) y controla cuándo el panel debe conectarse.
+Antes de abrir el socket TCP en el puerto `5001`, el panel consulta periódicamente por HTTPS a `/scripts/update.php`. El proxy reenvía la consulta a PowerManage (reutilizando una sesión TLS persistente por hilo) y controla cuándo el panel debe conectarse.
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +101,7 @@ sequenceDiagram
         A->>W: Abre TCP :5001 (TCP_NODELAY)
         W->>V: Abre TCP :5001 (ClientConnection, estado CONNECTING)
         A->>W: HELLO (0d 06 f9 0a)
-        Note over W: Si Visonic sigue CONNECTING, la cola retiene HELLO<br/>hasta completar el handshake (máx. 15s)
+        Note over W: Si Visonic sigue CONNECTING, la cola retiene HELLO<br/>hasta completar el handshake
         V-->>W: Handshake TCP completado (CONNECTED)
         W->>V: Reenvía HELLO (0d 06 f9 0a)
     else Alarma ya conectada por TCP
@@ -129,13 +155,13 @@ sequenceDiagram
 
 ---
 
-## 4. Concurrencia simultánea: Cloud vs Home Assistant
+## 4. Concurrencia simultánea: cloud vs Home Assistant
 
 Cuando **Visonic Cloud** y **Home Assistant** envían peticiones a la alarma al mismo tiempo:
 
 1. Si `VISONIC` tiene una transacción activa (`active_alarm_owner == VISONIC`, ventana máxima `TRANSACTION_WINDOW_SECONDS = 2.0 s`), la petición `ALARM_MONITOR -> ALARM` se difiere en una tarea auxiliar (`_requeue_after_transaction`) **sin bloquear** el pipeline de `ALARM` ni el de `VISONIC`.
 2. En cuanto `VISONIC` confirma la respuesta de la alarma con su `VIS-ACK` (normalmente en decenas de ms), se llama a `release_alarm_transaction()` y la petición diferida de HA entra inmediatamente en la cola de `ALARM`.
-3. Mientras `VISONIC` tarda en responder un ACK por latencia de Internet, el pipeline de `ALARM` y el de `ALARM_MONITOR` siguen completamente libres.
+3. Mientras `VISONIC` tarda en responder un ACK por latencia de Internet, los pipelines de `ALARM` y `ALARM_MONITOR` siguen completamente libres.
 
 ```mermaid
 sequenceDiagram
@@ -184,7 +210,7 @@ Cuando Home Assistant solicita descargar la EPROM o entra en modo descarga (`0d 
 flowchart TD
     D1["HA envía DOWNLOAD (0d 09 f6 0a) o 0x24"] --> D2["Proxy activa stealth_mode = True"]
     D2 --> D3["Desconecta VISONIC (disconnected_mode = True)"]
-    D3 --> D4["Proxy responde ACKs locales y gestiona EPROM con HA<br/>(Watchdog Stealth = 45s sin tráfico de HA)"]
+    D3 --> D4["Proxy responde ACKs locales y sirve la EPROM a HA<br/>(Watchdog Stealth = 45s sin tráfico de HA)"]
     D4 -->|"HA envía EXIT_DOWNLOAD (0d 0f f0 0a)<br/>o expira STEALTH_MODE_TIMEOUT (45s)"| D5["stealth_mode = False -> Reconecta VISONIC"]
     D5 --> D6["CM.send_init_message() (b0 17 51 ...)<br/>con origin_owner = VISONIC"]
     D6 --> D7["Respuestas b0 03 51 / b0 03 0f se reenvían a VISONIC"]
@@ -192,13 +218,38 @@ flowchart TD
 
 ---
 
-## 7. Referencia rápida de mensajes y puertos
+## 7. Ciclo de vida
+
+1. `run.py` resuelve la configuración (primero las opciones del add-on, después las variables de entorno), configura el logging, valida o genera los certificados TLS en `/data/certs` (add-on) o `certs/` (standalone) y arranca `ConnectionManager`.
+2. `ConnectionManager.start()` abre el listener `ALARM`, el webserver HTTPS y el listener `ALARM_MONITOR` (TCP `:5002` o WebSocket `:8082` según `WEBSOCKET_MODE`). Los puertos `5001` y `8443` se abren **siempre**; el único que conmuta es el del monitor.
+3. Se crea una conexión cliente `VISONIC` por cada alarma conectada (`start_client_connection`) y se cierra cuando su alarma desaparece.
+4. `SIGINT`/`SIGTERM` cancelan la tarea del runner, que llama a `ConnectionManager.stop()`: las centrales conectadas reciben un `DISCONNECT_MESSAGE` limpio (`0d ad 0a …`), se cierran los sockets y se detienen los listeners, de forma que el panel retoma el polling HTTPS y reconecta por sí mismo.
+
+---
+
+## 8. Referencia rápida de mensajes y puertos
 
 | Puerto / Canal | Protocolo | Formato | Uso |
 | :--- | :--- | :--- | :--- |
 | `8443` | HTTPS (`Webserver`) | JSON (`/scripts/update.php`) | Polling del panel; reenvío con pool TLS y `ka_time <= 10 s`. |
-| `5001` (`ALARM`) | TCP (`ServerConnection`) | PowerLink 3.1 (`\n` + CRC16 + LEN + XML/datos + `\r`) | Enlace persistente con la central de alarma (`TCP_NODELAY`). |
+| `5001` (`ALARM`) | TCP (`ServerConnection`) | PowerLink 3.1 (`\n` + CRC16 + LEN + datos + `\r`) | Enlace persistente con la central de alarma (`TCP_NODELAY`). |
 | `5001` (`VISONIC`) | TCP (`ClientConnection`) | PowerLink 3.1 | Enlace persistente hacia PowerManage (`TCP_NODELAY`). |
 | `5002` (`ALARM_MONITOR`) | TCP (`ServerConnection`) | Binario raw (`0x0d ... 0x0a`) | Integración HA en modo Socket (`ShaneGooseman/visonic` — recomendada — o `davesmeghead/visonic`), reensamblado con `_extract_raw_frames`. |
-| `8082` (`ALARM_MONITOR`) | WebSocket (`WebsocketServer` + `VisonicClient`) | JSON (`docs/websocket_commands.md`) | Integración HA en modo WebSocket (`msp1974/visonic_powerlink`). |
+| `8082` (`ALARM_MONITOR`) | WebSocket (`WebsocketServer` + `VisonicClient`) | JSON (ver [websocket-api.md](websocket-api.md)) | Integración HA en modo WebSocket (`msp1974/visonic_powerlink`). |
 | `e0` / `e1` | Interno proxy ↔ HA | Binario (`0d e0 ...` / `0d e1 ...`) | Telemetría de estado (`e0`) y comandos de control como Stealth (`e1`). |
+
+La elección de modo y los pasos de instalación están en [install.md](install.md); la tabla de decisión modo/puerto se mantiene en `DOCS.md` (esta tabla solo relaciona puertos con código).
+
+---
+
+## 9. Constantes que definen el comportamiento
+
+| Constante | Valor | Origen | Efecto |
+| :--- | :--- | :--- | :--- |
+| `ACK_TIMEOUT` | `5 s` | `visonic_proxy/const.py:37` | Espera máxima de ACK antes de liberar el pipeline. |
+| Timeouts de ACK consecutivos | `3` | `managers/flow_manager.py:1074` | El enlace obsoleto se desconecta vía `REQUEST_DISCONNECT`. |
+| `WATCHDOG_TIMEOUT` | `120 s` | `const.py:36` | Un enlace sin tráfico recibido se cierra. |
+| `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:39` | Red de seguridad que reconecta el cloud si HA no libera stealth. |
+| `TRANSACTION_WINDOW_SECONDS` | `2.0 s` | `const.py:58` | Ventana máxima de propiedad de `active_alarm_owner`. |
+| `MAX_PANEL_KA_TIME` | `10 s` | `connections/webserver.py:36` | Tope del `ka_time` devuelto al panel. |
+| `KEEPALIVE_TIMER` | `32 s` | `const.py:35` | Se envía keepalive tras ese silencio. |
