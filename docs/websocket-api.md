@@ -1,8 +1,8 @@
 # WebSocket API
 
-**Language:** English | [Español](es/websocket-api.md) · **Last synced:** 1.4.3
+**Language:** English | [Español](es/websocket-api.md) · **Last synced:** 1.4.4
 
-Reference for the JSON API exposed when the add-on runs in **WebSocket mode** (`websocket.enabled: true`), used by the [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink) integration. Everything here is verified against `visonic_proxy/connections/websocket.py` at version 1.4.3.
+Reference for the JSON API exposed when the add-on runs in **WebSocket mode** (`websocket.enabled: true`), used by the [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink) integration. Everything here is verified against `visonic_proxy/connections/websocket.py` at version 1.4.4.
 
 > **Ports:** the WebSocket server listens on `8082`. Ports `5001`, `8442` and `8443` belong to the panel and are never used by the integration. See [install.md](install.md) for the mode selection.
 

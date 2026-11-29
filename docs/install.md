@@ -1,8 +1,8 @@
 # Installation and configuration
 
-**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.3
+**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.4
 
-This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.3.
+This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.4.
 
 ## Requirements
 

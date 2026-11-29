@@ -58,6 +58,11 @@ class Config:
     STEALTH_MODE_TIMEOUT = (
         45  # If no received message from Monitor connection, timeout stealth mode.
     )
+    # A Home Assistant integration that retries an EPROM download every few seconds
+    # (for example when its emulation mode does not match this proxy) must not keep
+    # tearing down the PowerManage session. Re-entering stealth within this window is
+    # ignored and the download is simply relayed; set to 0 to always honour it.
+    STEALTH_REENTRY_MIN_SECONDS = 60
 
     DOWNLOAD_MODE_SETS_STEALTH = (
         True  # If monitor asks for download mode, set stealth too.  Reverse true

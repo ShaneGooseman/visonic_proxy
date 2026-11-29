@@ -1,11 +1,11 @@
 # Visonic Proxy
 
-[English](README.md) | **Español** · *Sincronizado: 1.4.3*
+[English](README.md) | **Español** · *Sincronizado: 1.4.4*
 
 Un proxy para centrales Visonic PowerMaster con módulo **PowerLink 3.1**, para que la app móvil de Visonic (PowerManage) y Home Assistant puedan hablar con el mismo panel a la vez.
 
 [![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-1.4.3-blue)
+![Versión](https://img.shields.io/badge/version-1.4.4-blue)
 ![Licencia](https://img.shields.io/badge/license-MIT-green)
 
 > **Aviso de fork:** este repositorio es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), creado y desarrollado originalmente por **Mark Parker (`@msp1974`)** (commit upstream `7946a4c`, `v1.1.2`). Se conservan los avisos originales de copyright y licencia: MIT para el proyecto ([LICENSE](LICENSE)) y Apache-2.0 para `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).
@@ -18,7 +18,7 @@ El proxy upstream funciona, pero un panel es un recurso casi en serie con tres i
 - **Arbitraje no bloqueante** entre la app de Visonic y Home Assistant, con secuencias `msg_id` aisladas por enlace y recálculo de CRC16.
 - **Robustez de protocolo**: reensamblado de tramas TCP (PowerLink 3.1 y raw `0x0d..0x0a`), gestión de HELLO entre reconexiones, `TCP_NODELAY`, `ka_time` acotado, desconexión limpia al apagar y recuperación de enlaces obsoletos tras tres timeouts de ACK.
 - **Refuerzo de seguridad**: límite de petición de 16 MiB, validación `400`/`413`, protección de path traversal en imágenes de cámara, comparación de token en tiempo constante, secretos redactados y certificados TLS persistentes con claves `0600`.
-- **Puertas de calidad**: 7 suites de tests (64 tests), Ruff, MyPy y matriz de CI en Python 3.12/3.13.
+- **Puertas de calidad**: 8 suites de tests (68 tests), Ruff, MyPy y matriz de CI en Python 3.12/3.13.
 
 Comparativa completa y evidencias: **[docs/es/fork-changes.md](docs/es/fork-changes.md)**.
 

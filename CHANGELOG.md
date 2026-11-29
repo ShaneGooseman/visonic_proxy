@@ -2,6 +2,14 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.4] - 2026-11-30
+
+### Fixed
+- **A Home Assistant download retry loop can no longer tear down the PowerManage session.** An integration left in `Powerlink Emulation` behind this proxy repeats `0x0B` (stop) / `0x24` (download) / `0x0F` (exit) every few seconds; each `0x24` switched the proxy into stealth mode, so the cloud link was dropped and rebuilt continuously, PowerManage lost the panel session and the mobile app's camera video stayed pending forever. Re-entering stealth within `STEALTH_REENTRY_MIN_SECONDS = 60` of leaving it is now ignored (with a `Skipping stealth mode` warning) while the download is still relayed; set the constant to `0` to restore the previous behaviour.
+
+### Added
+- `tests/test_stealth_guard.py`: retry right after an exit keeps the cloud session, a later download still isolates PowerManage, and `0` disables the guard.
+
 ## [1.4.3] - 2026-11-29
 
 ### Fixed

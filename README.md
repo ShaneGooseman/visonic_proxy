@@ -1,11 +1,11 @@
 # Visonic Proxy
 
-**English** | [Español](README.es.md) · *Last synced: 1.4.3*
+**English** | [Español](README.es.md) · *Last synced: 1.4.4*
 
 A proxy for Visonic PowerMaster alarms with a **PowerLink 3.1** module, so the Visonic mobile app (PowerManage) and Home Assistant can talk to the same panel at the same time.
 
 [![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.4.3-blue)
+![Version](https://img.shields.io/badge/version-1.4.4-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > **Fork notice:** this repository is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)** (upstream commit `7946a4c`, `v1.1.2`). Original copyright and licence notices are preserved: MIT for the project ([LICENSE](LICENSE)), Apache-2.0 for `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).
@@ -18,7 +18,7 @@ The upstream proxy works, but a panel is a single serial-ish resource with three
 - **Non-blocking arbitration** between the Visonic app and Home Assistant, with isolated `msg_id` sequences per link and CRC16 recalculation.
 - **Protocol robustness**: TCP frame reassembly (PowerLink 3.1 and raw `0x0d..0x0a`), HELLO handling across reconnects, `TCP_NODELAY`, capped `ka_time`, graceful disconnect on shutdown, stale-link recovery after three ACK timeouts.
 - **Security hardening**: 16 MiB request limit, `400`/`413` validation, path-traversal guard for camera images, constant-time token compare, redacted secrets, persistent TLS certificates with `0600` keys.
-- **Quality gates**: 6 test suites (64 tests), Ruff, MyPy and a CI matrix on Python 3.12/3.13.
+- **Quality gates**: 8 test suites (68 tests), Ruff, MyPy and a CI matrix on Python 3.12/3.13.
 
 Full comparison and evidence: **[docs/fork-changes.md](docs/fork-changes.md)**.
 

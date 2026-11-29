@@ -1,6 +1,6 @@
 # Desarrollo
 
-**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.3
+**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.4
 
 Todo lo necesario para modificar este proxy con seguridad: estructura, comandos, CI y checklist de release. Los comandos de abajo son los que ejecuta la CI, así que una ejecución local en verde implica una build en verde.
 
@@ -35,7 +35,7 @@ Se requiere Python **3.12+** (`requires-python = ">=3.12"`); la CI ejecuta 3.12 
 ## Comprobaciones
 
 ```bash
-# Tests unitarios (64 tests, 7 suites)
+# Tests unitarios (68 tests, 8 suites)
 python -m unittest discover -s tests -v
 
 # Linting

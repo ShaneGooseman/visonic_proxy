@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 from enum import StrEnum
 import logging
+import time
 
 from ..const import (
     LOGGER_NAME,
@@ -52,6 +53,7 @@ class ConnectionManager:
         self.webserver_task: asyncio.Task | None = None
         self.watchdog_task: asyncio.Task | None = None
         self.stealth_timeout_task: asyncio.Task | None = None
+        self._stealth_exited_at: float = 0.0
 
         self.servers: dict[str, ServerConnection] = {}
 
@@ -356,6 +358,22 @@ class ConnectionManager:
         without too much interuption.
         """
         if enable and not self.proxy.status.stealth_mode:
+            min_interval = self.proxy.config.STEALTH_REENTRY_MIN_SECONDS
+            if (
+                min_interval > 0
+                and self._stealth_exited_at
+                and (time.monotonic() - self._stealth_exited_at) < min_interval
+            ):
+                # A download retry loop (typically an HA integration whose emulation
+                # mode does not match this proxy) must not tear down the PowerManage
+                # session over and over: keep the cloud link and just relay.
+                _LOGGER.warning(
+                    "Ignoring stealth mode request: the previous download cycle ended "
+                    "%.0f s ago (retry loop); keeping the PowerManage session",
+                    time.monotonic() - self._stealth_exited_at,
+                    extra=MsgLogLevel.L1,
+                )
+                return
             _LOGGER.info("Entering Stealth Mode", extra=MsgLogLevel.L1)
             # Stop any connecting to Visonic
             self.proxy.status.stealth_mode = True
@@ -378,6 +396,7 @@ class ConnectionManager:
         elif (not enable) and self.proxy.status.stealth_mode:
             # If cause by timeout
             _LOGGER.info("Exiting Stealth Mode", extra=MsgLogLevel.L1)
+            self._stealth_exited_at = time.monotonic()
 
             # Stop any timeout task
             if self.stealth_timeout_task and not self.stealth_timeout_task.done():

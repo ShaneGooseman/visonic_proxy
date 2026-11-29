@@ -1,10 +1,10 @@
 # Architecture & message flow
 
-**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.3
+**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.4
 
 This document describes, with diagrams, how messages travel between the **alarm control panel (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** and the **Visonic PowerManage cloud (`VISONIC`)**, including concurrency control, `msg_id` translation and error handling.
 
-Everything below is verified against the code at version 1.4.3; constants and thresholds are listed with their source file so they can be re-checked after a change.
+Everything below is verified against the code at version 1.4.4; constants and thresholds are listed with their source file so they can be re-checked after a change.
 
 ---
 
@@ -213,7 +213,7 @@ flowchart TD
     D3 --> D4["Proxy answers local ACKs and serves EPROM to HA<br/>(Stealth watchdog = 45s without HA traffic)"]
     D4 -->|"HA sends EXIT_DOWNLOAD (0d 0f f0 0a)<br/>or STEALTH_MODE_TIMEOUT expires (45s)"| D5["stealth_mode = False -> reconnects VISONIC"]
     D5 --> D6["CM.send_init_message() (b0 17 51 ...)<br/>with origin_owner = VISONIC"]
-    D6 --> D7["Responses b0 03 51 / b0 03 0f are forwarded to VISONIC"]
+
 ```
 
 ---
@@ -252,6 +252,7 @@ Mode selection and setup instructions live in [install.md](install.md); the mode
 | `ACK_TIMEOUT_QUIET_SECONDS` | `60 s` | `visonic_proxy/const.py:56` | Silence on TCP and HTTPS required before closing a stale link. |
 | `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | A link with no received traffic is killed. |
 | `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:52` | Safety net that reconnects the cloud if HA does not release stealth mode. |
+| `STEALTH_REENTRY_MIN_SECONDS` | `60 s` | `const.py:65` | A download retry loop cannot re-enter stealth (and drop the cloud link) sooner than this. |
 | `TRANSACTION_WINDOW_SECONDS` | `2.0 s` | `const.py:71` | Maximum ownership window of `active_alarm_owner`. |
 | `MAX_PANEL_KA_TIME` | `10 s` | `connections/webserver.py:36` | Upper bound of `ka_time` returned to the panel. |
 | `KEEPALIVE_TIMER` | `32 s` | `const.py:48` | Keepalive is sent after this silence. |

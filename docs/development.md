@@ -1,6 +1,6 @@
 # Development
 
-**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.3
+**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.4
 
 Everything a contributor needs to change this proxy safely: layout, commands, CI and the release checklist. The commands below are the ones CI actually runs, so a green local run means a green build.
 
@@ -35,7 +35,7 @@ Python **3.12+** is required (`requires-python = ">=3.12"`); CI runs 3.12 and 3.
 ## Checks
 
 ```bash
-# Unit tests (64 tests, 7 suites)
+# Unit tests (68 tests, 8 suites)
 python -m unittest discover -s tests -v
 
 # Linting
