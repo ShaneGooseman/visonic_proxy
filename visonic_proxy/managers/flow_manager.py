@@ -1054,6 +1054,16 @@ class FlowManager:
         self.active_alarm_owner_until = 0.0
         self.transaction_idle.set()
 
+    def _alarm_quiet_seconds(self, client_id: int | str) -> float:
+        """Seconds since the panel last showed any sign of life (TCP traffic or HTTPS)."""
+        candidates: list[float] = []
+        if info := self.proxy.clients.get_client(ConnectionName.ALARM, client_id):
+            if info.last_received:
+                candidates.append((dt.datetime.now() - info.last_received).total_seconds())
+        if last_http := getattr(self.proxy, "last_panel_http_request", 0.0):
+            candidates.append(time.monotonic() - last_http)
+        return min(candidates) if candidates else float("inf")
+
     async def ack_timeout(self, event: Event):
         """ACK timeout callback."""
 
@@ -1071,11 +1081,27 @@ class FlowManager:
             key = (event.name, event.client_id)
             count = self._consecutive_ack_timeouts.get(key, 0) + 1
             self._consecutive_ack_timeouts[key] = count
-            if count >= 3:
+            if count >= self.proxy.config.ACK_TIMEOUT_DISCONNECT_THRESHOLD:
+                quiet = self._alarm_quiet_seconds(event.client_id)
+                if quiet < self.proxy.config.ACK_TIMEOUT_QUIET_SECONDS:
+                    # The panel is alive (it still polls /scripts/update.php) but busy,
+                    # e.g. capturing PIR camera images. Closing the link here aborts that
+                    # work, so keep it and let the watchdog handle a truly dead link.
+                    _LOGGER.info(
+                        "Alarm %s has %s unacknowledged messages but was active %.1f s ago; "
+                        "keeping the link",
+                        event.client_id,
+                        count,
+                        quiet,
+                        extra=MsgLogLevel.L1,
+                    )
+                    return
                 _LOGGER.warning(
-                    "Alarm %s failed to ACK %s consecutive messages; disconnecting stale connection",
+                    "Alarm %s failed to ACK %s consecutive messages and has been silent "
+                    "for %.0f s; disconnecting stale connection",
                     event.client_id,
                     count,
+                    quiet if quiet != float("inf") else -1,
                     extra=MsgLogLevel.L1,
                 )
                 self._consecutive_ack_timeouts.pop(key, None)

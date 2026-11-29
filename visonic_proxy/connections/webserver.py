@@ -124,6 +124,9 @@ class MyHandler:
     @uri_pattern_mapping("(.*?)", "POST")
     async def default(self, request: HttpRequest):
         """Handle default post handler."""
+        # Liveness signal for the ACK timeout policy: the panel is alive even when it
+        # stops answering on the PowerLink TCP link.
+        self.proxy.last_panel_http_request = time.monotonic()
         _LOGGER.info("WEB REQUEST: %s", request, extra=MsgLogLevel.L5)
 
         if request.path == "/scripts/update.php":

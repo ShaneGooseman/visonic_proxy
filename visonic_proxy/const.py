@@ -48,6 +48,12 @@ class Config:
     KEEPALIVE_TIMER = 32  # Send Keepalive if no messages in 30 seconds
     WATCHDOG_TIMEOUT = 120  # If no received message on connection for 120s, kill it.
     ACK_TIMEOUT = 5  # How long to wait for ACK before continuing
+    # A silent panel is not necessarily a dead panel: while it captures PIR camera
+    # images it stops answering on the TCP link. Only drop the link when it has been
+    # silent for ACK_TIMEOUT_QUIET_SECONDS *and* ACK_TIMEOUT_DISCONNECT_THRESHOLD
+    # consecutive messages went unacknowledged; the WATCHDOG_TIMEOUT remains the backstop.
+    ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6
+    ACK_TIMEOUT_QUIET_SECONDS = 60
 
     STEALTH_MODE_TIMEOUT = (
         45  # If no received message from Monitor connection, timeout stealth mode.

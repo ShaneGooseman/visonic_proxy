@@ -1,11 +1,11 @@
 # Visonic Proxy
 
-**English** | [Español](README.es.md) · *Last synced: 1.4.2*
+**English** | [Español](README.es.md) · *Last synced: 1.4.3*
 
 A proxy for Visonic PowerMaster alarms with a **PowerLink 3.1** module, so the Visonic mobile app (PowerManage) and Home Assistant can talk to the same panel at the same time.
 
 [![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.4.2-blue)
+![Version](https://img.shields.io/badge/version-1.4.3-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > **Fork notice:** this repository is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), originally created and authored by **Mark Parker (`@msp1974`)** (upstream commit `7946a4c`, `v1.1.2`). Original copyright and licence notices are preserved: MIT for the project ([LICENSE](LICENSE)), Apache-2.0 for `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).

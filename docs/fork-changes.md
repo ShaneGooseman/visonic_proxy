@@ -1,14 +1,14 @@
 # Why this fork
 
-**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.2
+**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.3
 
-`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.2, and section 10 records the exact commands and results of the last verification run.
+`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.3, and section 10 records the exact commands and results of the last verification run.
 
 Nothing here is a rewrite for the sake of it: the goal of the fork is that the proxy survives real concurrent use (Visonic mobile app + Home Assistant + panel), which is where the upstream design was weakest.
 
 ## 1. At a glance
 
-| Area | Upstream `v1.1.2` | This fork `1.4.2` | Evidence |
+| Area | Upstream `v1.1.2` | This fork `1.4.3` | Evidence |
 | :--- | :--- | :--- | :--- |
 | Send path | One global `sender_queue` + one `rts` + one `ack_awaiter` shared by every link | One `_LinkSendPipeline` (queue, `rts`, `ack_awaiter`) per link: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | HA vs cloud arbitration | No arbitration: a slow cloud ACK holds the only queue | HA requests arriving during a `VISONIC` transaction are deferred without blocking either pipeline; ownership is released as soon as the panel replies | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -19,7 +19,7 @@ Nothing here is a rewrite for the sake of it: the goal of the fork is that the p
 | HTTPS forwarding | A new `requests` call per poll | Per-thread persistent `requests.Session` with a 4-connection pool | `connections/webserver.py:69-86` |
 | Panel keepalive | Upstream `ka_time` passed through | Capped at 10 s so the panel reconnects quickly after a proxy restart | `webserver.py:36`, `:175-177` |
 | Shutdown | Sockets closed abruptly | Graceful PowerLink 3.1 `DISCONNECT_MESSAGE` before closing, so the panel resumes polling | `connections/manager.py:118-163` |
-| Stale links | Only the 120 s watchdog | Three consecutive `ACK_TIMEOUT`s trigger `REQUEST_DISCONNECT` | `flow_manager.py:1072-1085` |
+| Stale links | Only the 120 s watchdog | `ACK_TIMEOUT`s trigger `REQUEST_DISCONNECT` only when the panel is also silent on TCP and HTTPS | `flow_manager.py:1057-1113` |
 | Async hygiene | `asyncio.sleep` polling loops, `datetime` timers | `asyncio.Event` + `asyncio.wait_for`, `Queue.join()`, `time.monotonic()` | `connections/visonic_client.py:460-505`, `:222`, `connections/watchdog.py:73` |
 | Security | No request size limit, no path containment, plaintext token compare, secrets in debug logs | 16 MiB body limit (`413`), malformed request `400`, path-traversal guard with non-blocking image write, `hmac.compare_digest`, redacted secrets, `0600` key permissions | `httpserver/utils.py:116`, `httpserver/server.py:328-341`, `webserver.py:306-313`, `websocket.py:163`, `helpers/env.py:31-35`, `helpers/ssl.py:57-58` |
 | Tests & CI | None | 7 suites, 64 tests, Ruff, MyPy (15 typed modules), matrix Python 3.12/3.13 | `.github/workflows/ci.yml`, section 10 |
@@ -48,7 +48,7 @@ PowerLink 3.1 expects sequential `msg_id`s per TCP link. With HA injecting comma
 
 ## 4. Reconnection and lifecycle
 
-- Three consecutive `ACK_TIMEOUT`s on a link raise `REQUEST_DISCONNECT` (`flow_manager.py:1072-1085`), closing a half-open socket instead of waiting for the 120 s watchdog.
+- `ACK_TIMEOUT`s raise `REQUEST_DISCONNECT` only when the panel has also been silent for 60 s on both TCP and HTTPS (`flow_manager.py:1057-1113`), so a half-open socket is still closed while a busy panel (PIR image capture) keeps its link.
 - `ConnectionManager.stop()` sends the PowerLink 3.1 `DISCONNECT_MESSAGE` to every connected panel (`manager.py:118-163`) so the panel returns to HTTPS polling and reconnects to the restarted add-on by itself.
 - `SIGINT`/`SIGTERM` are handled in `run.py` with a cooperative shutdown of the runner task and `ConnectionManager.stop()`.
 - Stealth mode keeps its 45 s safety timeout (`const.py:52`): if Home Assistant never releases it, the cloud is reconnected automatically.
@@ -103,7 +103,7 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Last verified on **2026-11-29** (version 1.4.2), Python 3.13.17:
+Last verified on **2026-11-29** (version 1.4.3), Python 3.13.17:
 
 | Command | Result |
 | :--- | :--- |

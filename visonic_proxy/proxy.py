@@ -61,6 +61,10 @@ class Proxy:
         self.invalid_commands: dict[str, int] = {}
         self.message_tracker = MessageTracker()
         self.status = SystemStatus(proxy_mode=self.config.PROXY_MODE)
+        # Monotonic timestamp of the last HTTPS request received from the panel. Used as
+        # a liveness signal so a panel that is busy (e.g. capturing PIR images) and not
+        # answering on the TCP link is not disconnected by the ACK timeout policy.
+        self.last_panel_http_request: float = 0.0
 
 
 @dataclass

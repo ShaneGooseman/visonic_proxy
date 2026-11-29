@@ -1,6 +1,7 @@
 """Unit and concurrency tests for MessageIdMapper, FlowManager, and MessageRouter (socket mode)."""
 
 import asyncio
+import time
 import unittest
 
 from visonic_proxy.const import (
@@ -387,8 +388,8 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.message.message_class == "e0" for m in hass_msgs))
         self.assertTrue(any(m.message.message_class == "25" for m in hass_msgs))
 
-    async def test_consecutive_alarm_ack_timeouts_trigger_disconnect(self):
-        """Three consecutive ACK timeouts from Alarm must disconnect the stale socket."""
+    async def test_ack_timeouts_keep_link_while_panel_still_polls_https(self):
+        """A panel that is busy (PIR capture) but still polling must not be disconnected."""
         disconnect_events: list[Event] = []
 
         async def _on_disconnect(event: Event):
@@ -398,7 +399,9 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
             ConnectionName.ALARM, EventType.REQUEST_DISCONNECT, _on_disconnect
         )
         try:
-            for msg_id in (117, 118):
+            # Panel answered over HTTPS a moment ago but is silent on the TCP link.
+            self.proxy.last_panel_http_request = time.monotonic()
+            for msg_id in range(200, 200 + self.proxy.config.ACK_TIMEOUT_DISCONNECT_THRESHOLD + 2):
                 await self.flow.ack_timeout(
                     Event(
                         ConnectionName.ALARM,
@@ -408,14 +411,41 @@ class TestSocketModeConcurrency(unittest.IsolatedAsyncioTestCase):
                     )
                 )
             await asyncio.sleep(0.01)
-            self.assertEqual(len(disconnect_events), 0)
+            self.assertEqual(disconnect_events, [])
+        finally:
+            unsub()
+
+    async def test_ack_timeouts_disconnect_silent_panel(self):
+        """A panel that is silent on both links must be disconnected to force a reconnect."""
+        disconnect_events: list[Event] = []
+
+        async def _on_disconnect(event: Event):
+            disconnect_events.append(event)
+
+        unsub = self.proxy.events.subscribe(
+            ConnectionName.ALARM, EventType.REQUEST_DISCONNECT, _on_disconnect
+        )
+        try:
+            self.proxy.last_panel_http_request = 0.0
+            threshold = self.proxy.config.ACK_TIMEOUT_DISCONNECT_THRESHOLD
+            for msg_id in range(100, 100 + threshold - 1):
+                await self.flow.ack_timeout(
+                    Event(
+                        ConnectionName.ALARM,
+                        EventType.ACK_TIMEOUT,
+                        1,
+                        event_data={"msg_id": msg_id},
+                    )
+                )
+                await asyncio.sleep(0.01)
+                self.assertEqual(len(disconnect_events), 0)
 
             await self.flow.ack_timeout(
                 Event(
                     ConnectionName.ALARM,
                     EventType.ACK_TIMEOUT,
                     1,
-                    event_data={"msg_id": 119},
+                    event_data={"msg_id": 999},
                 )
             )
             await asyncio.sleep(0.01)

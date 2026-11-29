@@ -1,10 +1,10 @@
 # Arquitectura y flujo de mensajes
 
-**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.2
+**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.3
 
 Este documento describe de forma visual cómo circulan los mensajes entre la **central de alarma (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** y el **cloud de Visonic PowerManage (`VISONIC`)**, incluyendo el control de concurrencia, la traducción de `msg_id` y la gestión de errores.
 
-Todo lo que sigue está verificado contra el código en la versión 1.4.2; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
+Todo lo que sigue está verificado contra el código en la versión 1.4.3; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
 
 ---
 
@@ -197,7 +197,7 @@ sequenceDiagram
 ## 5. Canal rápido de ACKs y manejo de timeouts
 
 - **Canal rápido (`queue_message`)**: los mensajes `VIS_ACK`, `ADM_ACK` y `NAK` hacia un enlace `CONNECTED` se envían directamente sin pasar por la espera `rts` de mensajes `VIS_BBA`. Así, un enlace nunca retrasa la confirmación de un paquete entrante por estar esperando el ACK de un paquete saliente previo.
-- **Timeouts consecutivos (`ACK_TIMEOUT = 5 s`)**: si la alarma no confirma `3` mensajes consecutivos (`_consecutive_ack_timeouts >= 3`), el proxy dispara `REQUEST_DISCONNECT` para cerrar el socket obsoleto y permitir que la alarma reconecte rápidamente en el siguiente ciclo HTTPS (`ka_time <= 10 s`).
+- **Timeouts consecutivos (`ACK_TIMEOUT = 5 s`)**: la alarma puede acumular `ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6` mensajes sin confirmar (30 s) sin perder el enlace, y este solo se cierra si además ha estado en silencio `ACK_TIMEOUT_QUIET_SECONDS = 60 s` tanto en el enlace TCP como en `/scripts/update.php`. Así un panel ocupado (por ejemplo capturando imágenes de la cámara PIR) conserva su sesión; un socket medio abierto sigue disparando `REQUEST_DISCONNECT` y `WATCHDOG_TIMEOUT` queda como red de seguridad.
 - **Mensajes sin espera de ACK**: la telemetría de estado del proxy (`0d e0`) hacia HA y el reenvío pasivo de eventos hacia `ALARM_MONITOR` (cuando `requires_ack=False`) no retienen el pipeline.
 
 ---

@@ -2,6 +2,12 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.3] - 2026-11-29
+
+### Fixed
+- **The panel link is no longer dropped while the panel is busy.** A PowerMaster stops answering on the PowerLink 3.1 TCP link for several seconds while it captures PIR camera images; the proxy used to close that socket after 3 unacknowledged messages (15 s), aborting the capture and leaving the Visonic app stuck on *"end of time limit"*. The link is now closed only after `ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6` unacknowledged messages (30 s) **and** `ACK_TIMEOUT_QUIET_SECONDS = 60 s` of silence on both the TCP link and `/scripts/update.php`; the panel's HTTPS polling is used as a liveness signal (`Proxy.last_panel_http_request`). A truly half-open socket is still closed and `WATCHDOG_TIMEOUT` remains the backstop.
+- The stale-link warning now reports how long the panel had been silent.
+
 ## [1.4.2] - 2026-11-29
 
 ### Fixed
