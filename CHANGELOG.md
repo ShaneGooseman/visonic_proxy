@@ -2,6 +2,17 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.5] - 2026-11-30
+
+### Added
+- **The proxy now recognises a camera video/image request and gives the panel the link to itself.** PowerManage asks for a film with `0xAD 0x0B` (zone + frame count); the proxy detects it, logs `IMAGE REQUEST: zone N, M frame(s)` and opens a quiet window (`IMAGE_TRANSFER_QUIET_SECONDS = 90`) in which `ALARM_MONITOR` requests are **discarded** instead of competing for the panel's slow link. Home Assistant is a complement to the Visonic app: it polls again in its next cycle, so nothing is lost, and queueing the requests was rejected because it would release a burst of stale traffic the moment the window closed.
+- The window closes 5 s after the first film frame reaches `/scripts/pir_film.php` (`Proxy.end_image_transfer()`), so HA resumes as soon as the transfer ends instead of waiting the full 90 s. ACKs and cloud traffic are never held back.
+- `IMAGE_TRANSFER_WARN_SECONDS = 60`: a single actionable warning when an image request produced no film frames at all, naming the panel ports the module should be uploading to.
+- `tests/test_image_transfer_window.py`: 9 tests covering detection of `0xAD 0x0B` (and rejection of `0xAD 0x0A`/`b0` traffic), window opening and expiry, the `0` disable switch, the drop predicate (HA only, never ACKs or cloud traffic), early release on film frames, and both watchdog outcomes.
+
+### Changed
+- `docs/architecture.md` and its Spanish mirror list the two new constants; the install troubleshooting entry for camera images now documents the `IMAGE REQUEST` and `Holding Home Assistant requests` log lines.
+
 ## [1.4.4] - 2026-11-30
 
 ### Fixed

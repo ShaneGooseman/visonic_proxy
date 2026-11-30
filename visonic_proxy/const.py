@@ -55,6 +55,15 @@ class Config:
     ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6
     ACK_TIMEOUT_QUIET_SECONDS = 60
 
+    # PowerManage asks for PIR camera images/video with a 0xAD 0x0B message and the panel
+    # then captures and uploads the film over HTTPS while it stops answering on the
+    # PowerLink link. Home Assistant is a complement to the Visonic app, so while that
+    # transfer is expected ALARM_MONITOR requests to the panel are held back instead of
+    # competing for the panel's slow link. Set to 0 to disable the quiet window.
+    IMAGE_TRANSFER_QUIET_SECONDS = 90
+    # Warn once when an image request produced no film frames within this time.
+    IMAGE_TRANSFER_WARN_SECONDS = 60
+
     STEALTH_MODE_TIMEOUT = (
         45  # If no received message from Monitor connection, timeout stealth mode.
     )

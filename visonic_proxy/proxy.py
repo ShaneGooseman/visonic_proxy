@@ -7,6 +7,7 @@ import asyncio
 from dataclasses import dataclass, field
 import datetime as dt
 import logging
+import time
 from typing import Any
 
 from visonic_proxy.logger import VPLogger
@@ -65,6 +66,24 @@ class Proxy:
         # a liveness signal so a panel that is busy (e.g. capturing PIR images) and not
         # answering on the TCP link is not disconnected by the ACK timeout policy.
         self.last_panel_http_request: float = 0.0
+        # Monotonic deadline of the quiet window opened when PowerManage asks for PIR
+        # camera images (IMAGE_TRANSFER_QUIET_SECONDS). While it is open, ALARM_MONITOR
+        # requests to the panel are held back so the capture is not disturbed.
+        self.image_transfer_until: float = 0.0
+        # Monotonic timestamp of the last film frame received from the panel.
+        self.last_film_frame: float = 0.0
+
+    def image_transfer_active(self) -> bool:
+        """Return whether the PowerManage image/film transfer window is still open."""
+        return time.monotonic() < self.image_transfer_until
+
+    def end_image_transfer(self, grace_seconds: float = 5.0) -> None:
+        """Close the transfer window shortly after a film frame was received."""
+        if not self.image_transfer_active():
+            return
+        self.image_transfer_until = min(
+            self.image_transfer_until, time.monotonic() + grace_seconds
+        )
 
 
 @dataclass

@@ -255,6 +255,11 @@ class MyHandler:
         if not data:
             return
 
+        # Film frames arrived: close the Home Assistant quiet window shortly after the
+        # transfer ends, and stop the "no film received" watchdog for this request.
+        self.proxy.last_film_frame = time.monotonic()
+        self.proxy.end_image_transfer()
+
         image_json: dict[str, str | None] = {}
         keys = [
             "version",

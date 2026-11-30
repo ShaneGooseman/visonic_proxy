@@ -1,8 +1,8 @@
 # Installation and configuration
 
-**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.4
+**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.5
 
-This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.4.
+This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.5.
 
 ## Requirements
 
@@ -116,7 +116,7 @@ The image runs the same entrypoint as the add-on with `/data` as the working dir
 | Repeated PowerManage disconnects | Usually a stale panel session. Confirm you are on 1.4.x (frame reassembly and HELLO handling), then check the log at `message_log_level: 3`. |
 | Link dies after ~2 min of silence | The watchdog (`WATCHDOG_TIMEOUT = 120 s`) closed a link with no received traffic. Check the LAN path and the panel power. |
 | WebSocket client gets HTTP 401 | `Authorization: Bearer <websocket.auth_key>` is required and compared in full. |
-| Camera images / app video never arrive | The panel uploads PIR film frames to `/scripts/pir_film.php`. Check that `8442` and `8443` are published and reachable from the panel, set `message_log_level: 3` and look for `RECEIVED CAMERA IMAGE n of m`. A `502` in the log means PowerManage did not accept the frame; see [architecture.md](architecture.md). |
+| Camera images / app video never arrive | The panel uploads PIR film frames to `/scripts/pir_film.php`. Check that `8442` and `8443` are published and reachable from the panel, set `message_log_level: 3` and look for `RECEIVED CAMERA IMAGE n of m`. `IMAGE REQUEST: zone N, M frame(s)` means PowerManage asked the panel and the proxy is holding Home Assistant back for `IMAGE_TRANSFER_QUIET_SECONDS`; `No film frames received …` afterwards means the module uploaded nothing to this host (it may be sending the film to PowerManage directly — a firewall or NAT question, not a proxy one). A `502` in the log means PowerManage did not accept the frame; see [architecture.md](architecture.md). |
 | Need protocol detail | Raise `message_log_level` to `4` or `5` and `log_level` to `debug`; remember to lower them again, they are verbose. |
 
 ## See also

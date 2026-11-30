@@ -154,6 +154,7 @@ class FlowManager:
 
         self.active_alarm_owner: ConnectionName | None = None
         self.active_alarm_owner_until: float = 0.0
+        self._image_transfer_hold_logged: bool = False
         self._rx_buffers: dict[tuple[ConnectionName, int | str], bytearray] = {}
         self._consecutive_ack_timeouts: dict[tuple[ConnectionName, int | str], int] = {}
         self._pl31_decoder = PowerLink31MessageDecoder()
@@ -530,6 +531,12 @@ class FlowManager:
                             continue
 
                     elif source == ConnectionName.VISONIC:
+                        # PowerManage is asking the panel for PIR camera images/video:
+                        # keep Home Assistant out of the panel link while it captures
+                        # and uploads the film.
+                        if self.is_image_request(decoded_message):
+                            self.start_image_transfer(decoded_message)
+
                         if decoded_message.msg_id != 0 and decoded_message.msg_type in [
                             VIS_BBA,
                             VIS_ACK,
@@ -827,6 +834,18 @@ class FlowManager:
                         task.add_done_callback(self._deferred_tasks.discard)
                         continue
 
+                    # Home Assistant is a complement to the Visonic app: while PowerManage
+                    # is collecting PIR images/video, its requests are discarded so the
+                    # panel link is free for the capture and the film upload.
+                    if self.should_drop_for_image_transfer(message):
+                        if not self._image_transfer_hold_logged:
+                            self._image_transfer_hold_logged = True
+                            _LOGGER.info(
+                                "Holding Home Assistant requests to the panel until the "
+                                "image transfer window closes"
+                            )
+                        continue
+
                     if (
                         message.destination == ConnectionName.ALARM
                         and message.message.msg_type == VIS_BBA
@@ -986,6 +1005,87 @@ class FlowManager:
                 return queued_message.message.msg_id
 
             await asyncio.sleep(0.1)
+
+    # Semaphore: PowerManage image (PIR camera) transfer
+    # PowerManage requests images/video with 0xAD 0x0B (zone, frame count). The panel
+    # then stops answering on the PowerLink link while it captures and uploads the film
+    # over HTTPS, so Home Assistant requests are held back until the window closes.
+
+    @staticmethod
+    def is_image_request(message: PowerLink31Message) -> bool:
+        """Return whether the message is a PowerManage 0xAD 0x0B image request."""
+        return (
+            message.msg_type == VIS_BBA
+            and message.message_class == "ad"
+            and len(message.data) > 2
+            and message.data[2] == 0x0B
+        )
+
+    def image_transfer_active(self) -> bool:
+        """Return whether the image transfer quiet window is still open."""
+        return self.proxy.image_transfer_active()
+
+    def should_drop_for_image_transfer(self, queue_entry: QueuedMessage) -> bool:
+        """Return whether a queued Home Assistant request is dropped for the window.
+
+        Home Assistant polls the panel periodically, so its PowerLink requests are
+        discarded (not queued) while PowerManage collects images: queueing them would
+        release a burst of stale requests the moment the window closes and saturate the
+        panel's link again. ACKs and cloud traffic are never dropped.
+        """
+        return (
+            self.image_transfer_active()
+            and queue_entry.source == ConnectionName.ALARM_MONITOR
+            and queue_entry.destination == ConnectionName.ALARM
+            and queue_entry.message.msg_type == VIS_BBA
+        )
+
+    def start_image_transfer(self, message: PowerLink31Message) -> None:
+        """Open the quiet window for a PowerManage image/film transfer."""
+        quiet_seconds = self.proxy.config.IMAGE_TRANSFER_QUIET_SECONDS
+        if quiet_seconds <= 0:
+            return
+
+        requested_at = time.monotonic()
+        self.proxy.image_transfer_until = requested_at + quiet_seconds
+        self._image_transfer_hold_logged = False
+        zone = message.data[3] if len(message.data) > 3 else 0
+        frames = message.data[4] if len(message.data) > 4 else 0
+        _LOGGER.info(
+            "IMAGE REQUEST: zone %s, %s frame(s). Holding Home Assistant traffic to "
+            "the panel for %ss",
+            zone,
+            frames,
+            quiet_seconds,
+        )
+
+        task = self.proxy.loop.create_task(
+            self._warn_if_no_film(requested_at),
+            name="Image transfer watchdog",
+        )
+        self._deferred_tasks.add(task)
+        task.add_done_callback(self._deferred_tasks.discard)
+
+    async def _warn_if_no_film(self, requested_at: float) -> None:
+        """Warn once when an image request produced no film frames in time."""
+        warn_seconds = max(self.proxy.config.IMAGE_TRANSFER_WARN_SECONDS, 1)
+        deadline = requested_at + warn_seconds
+        while time.monotonic() < deadline:
+            if self.proxy.last_film_frame > requested_at:
+                return
+            await asyncio.sleep(0.5)
+
+        if self.proxy.last_film_frame > requested_at:
+            return
+
+        _LOGGER.warning(
+            "No film frames received %.0fs after the image request: the panel/module "
+            "is not uploading to this proxy. Check that its film traffic reaches this "
+            "host (ports %s and %s) and that the panel is not busy reporting elsewhere.",
+            warn_seconds,
+            self.proxy.config.WEBSERVER_ALT_PORT,
+            self.proxy.config.WEBSERVER_PORT,
+        )
 
     @property
     def is_rts(self):

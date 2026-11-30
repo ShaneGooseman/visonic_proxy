@@ -1,10 +1,10 @@
 # Architecture & message flow
 
-**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.4
+**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.5
 
 This document describes, with diagrams, how messages travel between the **alarm control panel (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** and the **Visonic PowerManage cloud (`VISONIC`)**, including concurrency control, `msg_id` translation and error handling.
 
-Everything below is verified against the code at version 1.4.4; constants and thresholds are listed with their source file so they can be re-checked after a change.
+Everything below is verified against the code at version 1.4.5; constants and thresholds are listed with their source file so they can be re-checked after a change.
 
 ---
 
@@ -250,6 +250,8 @@ Mode selection and setup instructions live in [install.md](install.md); the mode
 | `ACK_TIMEOUT` | `5 s` | `visonic_proxy/const.py:50` | Wait for an ACK before releasing the pipeline. |
 | `ACK_TIMEOUT_DISCONNECT_THRESHOLD` | `6` | `visonic_proxy/const.py:55` | Unacknowledged messages tolerated before the link may be closed. |
 | `ACK_TIMEOUT_QUIET_SECONDS` | `60 s` | `visonic_proxy/const.py:56` | Silence on TCP and HTTPS required before closing a stale link. |
+| `IMAGE_TRANSFER_QUIET_SECONDS` | `90 s` | `visonic_proxy/const.py:63` | Window opened by a `0xAD 0x0B` image request in which HA requests to the panel are discarded. |
+| `IMAGE_TRANSFER_WARN_SECONDS` | `60 s` | `visonic_proxy/const.py:65` | Warn once when an image request produced no film frames. |
 | `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | A link with no received traffic is killed. |
 | `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:52` | Safety net that reconnects the cloud if HA does not release stealth mode. |
 | `STEALTH_REENTRY_MIN_SECONDS` | `60 s` | `const.py:65` | A download retry loop cannot re-enter stealth (and drop the cloud link) sooner than this. |

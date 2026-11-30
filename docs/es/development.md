@@ -1,6 +1,6 @@
 # Desarrollo
 
-**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.4
+**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.5
 
 Todo lo necesario para modificar este proxy con seguridad: estructura, comandos, CI y checklist de release. Los comandos de abajo son los que ejecuta la CI, así que una ejecución local en verde implica una build en verde.
 

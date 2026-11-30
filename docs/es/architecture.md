@@ -1,10 +1,10 @@
 # Arquitectura y flujo de mensajes
 
-**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.4
+**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.5
 
 Este documento describe de forma visual cómo circulan los mensajes entre la **central de alarma (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** y el **cloud de Visonic PowerManage (`VISONIC`)**, incluyendo el control de concurrencia, la traducción de `msg_id` y la gestión de errores.
 
-Todo lo que sigue está verificado contra el código en la versión 1.4.4; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
+Todo lo que sigue está verificado contra el código en la versión 1.4.5; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
 
 ---
 
@@ -248,7 +248,10 @@ La elección de modo y los pasos de instalación están en [install.md](install.
 | Constante | Valor | Origen | Efecto |
 | :--- | :--- | :--- | :--- |
 | `ACK_TIMEOUT` | `5 s` | `visonic_proxy/const.py:50` | Espera máxima de ACK antes de liberar el pipeline. |
-| Timeouts de ACK consecutivos | `3` | `managers/flow_manager.py:1074` | El enlace obsoleto se desconecta vía `REQUEST_DISCONNECT`. |
+| `ACK_TIMEOUT_DISCONNECT_THRESHOLD` | `6` | `visonic_proxy/const.py:55` | Mensajes sin confirmar que se toleran antes de poder cerrar el enlace. |
+| `ACK_TIMEOUT_QUIET_SECONDS` | `60 s` | `visonic_proxy/const.py:56` | Silencio en TCP y HTTPS exigido para cerrar un enlace obsoleto. |
+| `IMAGE_TRANSFER_QUIET_SECONDS` | `90 s` | `visonic_proxy/const.py:63` | Ventana que abre una petición de imagen `0xAD 0x0B`, durante la cual se descartan las peticiones de HA al panel. |
+| `IMAGE_TRANSFER_WARN_SECONDS` | `60 s` | `visonic_proxy/const.py:65` | Aviso único cuando una petición de imagen no produjo ningún fotograma. |
 | `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | Un enlace sin tráfico recibido se cierra. |
 | `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:52` | Red de seguridad que reconecta el cloud si HA no libera stealth. |
 | `STEALTH_REENTRY_MIN_SECONDS` | `60 s` | `const.py:65` | Un bucle de reintentos de descarga no puede volver a entrar en stealth (y tumbar el enlace con la nube) antes de este tiempo. |
