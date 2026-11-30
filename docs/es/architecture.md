@@ -1,10 +1,10 @@
 # Arquitectura y flujo de mensajes
 
-**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.5
+**Idioma:** Español | [English](../architecture.md) · **Sincronizado:** 1.4.6
 
 Este documento describe de forma visual cómo circulan los mensajes entre la **central de alarma (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** y el **cloud de Visonic PowerManage (`VISONIC`)**, incluyendo el control de concurrencia, la traducción de `msg_id` y la gestión de errores.
 
-Todo lo que sigue está verificado contra el código en la versión 1.4.5; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
+Todo lo que sigue está verificado contra el código en la versión 1.4.6; las constantes y umbrales se citan con su archivo de origen para poder comprobarlos tras cualquier cambio.
 
 ---
 
@@ -198,6 +198,7 @@ sequenceDiagram
 
 - **Canal rápido (`queue_message`)**: los mensajes `VIS_ACK`, `ADM_ACK` y `NAK` hacia un enlace `CONNECTED` se envían directamente sin pasar por la espera `rts` de mensajes `VIS_BBA`. Así, un enlace nunca retrasa la confirmación de un paquete entrante por estar esperando el ACK de un paquete saliente previo.
 - **Timeouts consecutivos (`ACK_TIMEOUT = 5 s`)**: la alarma puede acumular `ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6` mensajes sin confirmar (30 s) sin perder el enlace, y este solo se cierra si además ha estado en silencio `ACK_TIMEOUT_QUIET_SECONDS = 60 s` tanto en el enlace TCP como en `/scripts/update.php`. Así un panel ocupado (por ejemplo capturando imágenes de la cámara PIR) conserva su sesión; un socket medio abierto sigue disparando `REQUEST_DISCONNECT` y `WATCHDOG_TIMEOUT` queda como red de seguridad.
+- **Watchdog de inactividad (`WATCHDOG_TIMEOUT = 120 s`)**: cierra un enlace del panel sin tráfico recibido, pero también acepta el polling de `/scripts/update.php` como señal de vida. Un panel que satura su enlace o se recupera de una reconexión sigue polleando aunque esté mudo en el socket, y cortarlo obligaría a reconectar y a que PowerManage reenvíe su barrido completo de settings cada dos minutos.
 - **Mensajes sin espera de ACK**: la telemetría de estado del proxy (`0d e0`) hacia HA y el reenvío pasivo de eventos hacia `ALARM_MONITOR` (cuando `requires_ack=False`) no retienen el pipeline.
 
 ---
@@ -252,7 +253,7 @@ La elección de modo y los pasos de instalación están en [install.md](install.
 | `ACK_TIMEOUT_QUIET_SECONDS` | `60 s` | `visonic_proxy/const.py:56` | Silencio en TCP y HTTPS exigido para cerrar un enlace obsoleto. |
 | `IMAGE_TRANSFER_QUIET_SECONDS` | `90 s` | `visonic_proxy/const.py:63` | Ventana que abre una petición de imagen `0xAD 0x0B`, durante la cual se descartan las peticiones de HA al panel. |
 | `IMAGE_TRANSFER_WARN_SECONDS` | `60 s` | `visonic_proxy/const.py:65` | Aviso único cuando una petición de imagen no produjo ningún fotograma. |
-| `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | Un enlace sin tráfico recibido se cierra. |
+| `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | Un enlace sin tráfico recibido y sin polling HTTPS del panel se cierra. |
 | `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:52` | Red de seguridad que reconecta el cloud si HA no libera stealth. |
 | `STEALTH_REENTRY_MIN_SECONDS` | `60 s` | `const.py:65` | Un bucle de reintentos de descarga no puede volver a entrar en stealth (y tumbar el enlace con la nube) antes de este tiempo. |
 | `TRANSACTION_WINDOW_SECONDS` | `2.0 s` | `const.py:71` | Ventana máxima de propiedad de `active_alarm_owner`. |

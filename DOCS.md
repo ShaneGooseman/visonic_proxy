@@ -1,6 +1,6 @@
 # Visonic Proxy Add-on
 
-**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.5*
+**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.6*
 
 Proxy for Visonic PowerMaster (10 / 30) panels with a PowerLink 3.1 module, so
 Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.

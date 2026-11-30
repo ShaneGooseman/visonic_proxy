@@ -209,6 +209,63 @@ class TestManagerServerWatchdogP1(unittest.IsolatedAsyncioTestCase):
             wd.stop_sync()
             unsub()
 
+    async def test_panel_silent_on_socket_but_polling_https_is_kept(self):
+        """A panel busy capturing images polls HTTPS while mute on the socket: keep it."""
+        loop = asyncio.get_running_loop()
+        proxy = Proxy(loop, None)
+        proxy.last_panel_http_request = time.monotonic()
+        events: list[Event] = []
+        unsub = proxy.events.subscribe(
+            ConnectionName.ALARM, EventType.REQUEST_DISCONNECT, events.append
+        )
+
+        wd = Watchdog(
+            proxy,
+            ConnectionName.ALARM,
+            inactive_period=10,
+            liveness=lambda: proxy.last_panel_http_request,
+        )
+        wd._run_watchdog = False
+        wd._last_activity_tracker[1] = time.monotonic() - 20
+
+        try:
+            with self.assertLogs("visonic_proxy", level="INFO"):
+                wd._runner()
+            await asyncio.sleep(0.02)
+            self.assertEqual(events, [])
+            # The inactivity window restarts from the polling evidence
+            self.assertGreater(wd._last_activity_tracker[1], time.monotonic() - 5)
+        finally:
+            wd.stop_sync()
+            unsub()
+
+    async def test_panel_silent_on_socket_and_https_is_disconnected(self):
+        """Without socket traffic and without polling, the panel link is still closed."""
+        loop = asyncio.get_running_loop()
+        proxy = Proxy(loop, None)
+        proxy.last_panel_http_request = time.monotonic() - 600
+        events: list[Event] = []
+        unsub = proxy.events.subscribe(
+            ConnectionName.ALARM, EventType.REQUEST_DISCONNECT, events.append
+        )
+
+        wd = Watchdog(
+            proxy,
+            ConnectionName.ALARM,
+            inactive_period=10,
+            liveness=lambda: proxy.last_panel_http_request,
+        )
+        wd._run_watchdog = False
+        wd._last_activity_tracker[1] = time.monotonic() - 20
+
+        try:
+            wd._runner()
+            await asyncio.sleep(0.02)
+            self.assertEqual(len(events), 1)
+        finally:
+            wd.stop_sync()
+            unsub()
+
 
 if __name__ == "__main__":
     unittest.main()

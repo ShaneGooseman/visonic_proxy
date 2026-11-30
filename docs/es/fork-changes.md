@@ -1,14 +1,14 @@
 # Por qué este fork
 
-**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.5
+**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.6
 
-`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.5, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
+`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.6, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
 
 Nada de esto es una reescritura por reescribir: el objetivo del fork es que el proxy sobreviva a un uso concurrente real (app móvil de Visonic + Home Assistant + panel), que es justo donde el diseño upstream era más frágil.
 
 ## 1. Resumen
 
-| Área | Upstream `v1.1.2` | Este fork `1.4.5` | Evidencia |
+| Área | Upstream `v1.1.2` | Este fork `1.4.6` | Evidencia |
 | :--- | :--- | :--- | :--- |
 | Ruta de envío | Un único `sender_queue`, un `rts` y un `ack_awaiter` compartidos por todos los enlaces | Un `_LinkSendPipeline` (cola, `rts`, `ack_awaiter`) por enlace: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | Arbitraje HA vs cloud | Sin arbitraje: un ACK lento del cloud bloquea la única cola | Las peticiones de HA que llegan durante una transacción `VISONIC` se difieren sin bloquear ningún pipeline; la propiedad se libera en cuanto el panel responde | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -103,7 +103,7 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Última verificación: **29-11-2026** (versión 1.4.5), Python 3.13.17:
+Última verificación: **29-11-2026** (versión 1.4.6), Python 3.13.17:
 
 | Comando | Resultado |
 | :--- | :--- |

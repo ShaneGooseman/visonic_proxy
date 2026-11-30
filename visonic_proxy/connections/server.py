@@ -122,7 +122,17 @@ class ServerConnection:
             # Start watchdog timer
             if self.run_watchdog:
                 self.watchdog = Watchdog(
-                    self.proxy, self.name, self.proxy.config.WATCHDOG_TIMEOUT
+                    self.proxy,
+                    self.name,
+                    self.proxy.config.WATCHDOG_TIMEOUT,
+                    # The panel keeps polling /scripts/update.php while it captures PIR
+                    # images or catches up after a reconnect; that is liveness even when
+                    # the PowerLink socket stays silent for minutes.
+                    liveness=(
+                        (lambda: self.proxy.last_panel_http_request)
+                        if self.name == ConnectionName.ALARM
+                        else None
+                    ),
                 )
                 self.watchdog.start()
 

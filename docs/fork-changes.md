@@ -1,14 +1,14 @@
 # Why this fork
 
-**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.5
+**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.6
 
-`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.5, and section 10 records the exact commands and results of the last verification run.
+`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.6, and section 10 records the exact commands and results of the last verification run.
 
 Nothing here is a rewrite for the sake of it: the goal of the fork is that the proxy survives real concurrent use (Visonic mobile app + Home Assistant + panel), which is where the upstream design was weakest.
 
 ## 1. At a glance
 
-| Area | Upstream `v1.1.2` | This fork `1.4.5` | Evidence |
+| Area | Upstream `v1.1.2` | This fork `1.4.6` | Evidence |
 | :--- | :--- | :--- | :--- |
 | Send path | One global `sender_queue` + one `rts` + one `ack_awaiter` shared by every link | One `_LinkSendPipeline` (queue, `rts`, `ack_awaiter`) per link: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | HA vs cloud arbitration | No arbitration: a slow cloud ACK holds the only queue | HA requests arriving during a `VISONIC` transaction are deferred without blocking either pipeline; ownership is released as soon as the panel replies | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -103,7 +103,7 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Last verified on **2026-11-29** (version 1.4.5), Python 3.13.17:
+Last verified on **2026-11-29** (version 1.4.6), Python 3.13.17:
 
 | Command | Result |
 | :--- | :--- |

@@ -1,3 +1,3 @@
 """Visonic Alarm PowerLink 3.1 Proxy."""
 
-__VERSION__ = "1.4.5"
+__VERSION__ = "1.4.6"

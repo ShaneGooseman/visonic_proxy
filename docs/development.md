@@ -1,6 +1,6 @@
 # Development
 
-**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.5
+**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.6
 
 Everything a contributor needs to change this proxy safely: layout, commands, CI and the release checklist. The commands below are the ones CI actually runs, so a green local run means a green build.
 

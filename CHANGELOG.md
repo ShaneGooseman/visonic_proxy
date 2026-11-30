@@ -2,6 +2,18 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.6] - 2026-11-30
+
+### Fixed
+- **A live panel is no longer disconnected by the inactivity watchdog.** `WATCHDOG_TIMEOUT = 120 s` only counted traffic received on the PowerLink socket, so a panel that was saturating its link, capturing images, or catching up after a reconnect — but still polling `/scripts/update.php` every 10 s — was closed as "inactive". Each cut forced the panel to reconnect, which made PowerManage replay its full settings sweep (dozens of messages in a burst), saturating the panel again: a self-sustaining loop every ~2 minutes that also swallowed the camera video requests (the app reported *"end of time limit"* without the panel ever acknowledging the capture). `Watchdog` now accepts an optional `liveness` callback and the `ALARM` watchdog uses `Proxy.last_panel_http_request`, the same liveness signal the ACK policy has used since 1.4.3. Logged as `Keeping Alarm N: no socket traffic for Ns but the peer is still polling`.
+- A panel that stops both the socket traffic **and** the HTTPS polling is still disconnected after `WATCHDOG_TIMEOUT`, so a genuinely half-open link keeps its backstop.
+
+### Added
+- Two tests in `tests/test_p1_reliability_and_addon.py`: a panel mute on the socket but polling keeps its link (and the inactivity window restarts from that evidence), and a panel mute on both is still disconnected.
+
+### Changed
+- `docs/architecture.md` and its Spanish mirror describe the watchdog liveness rule and the updated `WATCHDOG_TIMEOUT` effect.
+
 ## [1.4.5] - 2026-11-30
 
 ### Added

@@ -1,10 +1,10 @@
 # Architecture & message flow
 
-**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.5
+**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.6
 
 This document describes, with diagrams, how messages travel between the **alarm control panel (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** and the **Visonic PowerManage cloud (`VISONIC`)**, including concurrency control, `msg_id` translation and error handling.
 
-Everything below is verified against the code at version 1.4.5; constants and thresholds are listed with their source file so they can be re-checked after a change.
+Everything below is verified against the code at version 1.4.6; constants and thresholds are listed with their source file so they can be re-checked after a change.
 
 ---
 
@@ -198,6 +198,7 @@ sequenceDiagram
 
 - **Fast path (`queue_message`)**: `VIS_ACK`, `ADM_ACK` and `NAK` messages towards a `CONNECTED` link are sent directly, bypassing the `rts` wait used for `VIS_BBA` messages. A link therefore never delays the confirmation of an incoming packet because it is waiting for the ACK of a previous outgoing packet.
 - **Consecutive timeouts (`ACK_TIMEOUT = 5 s`)**: the panel is allowed `ACK_TIMEOUT_DISCONNECT_THRESHOLD = 6` unacknowledged messages (30 s) without losing the link, and the link is only closed if it has also been silent for `ACK_TIMEOUT_QUIET_SECONDS = 60 s` on both the TCP link and `/scripts/update.php`. A busy panel (for example capturing PIR camera images) therefore keeps its session; a half-open socket still triggers `REQUEST_DISCONNECT`, and `WATCHDOG_TIMEOUT` remains the backstop.
+- **Inactivity watchdog (`WATCHDOG_TIMEOUT = 120 s`)**: closes a panel link with no received traffic, but it also treats the panel's `/scripts/update.php` polling as liveness. A panel that is saturating its link or recovering after a reconnect keeps polling while mute on the socket, and killing it would force a reconnect plus a full PowerManage settings sweep every couple of minutes.
 - **Messages that do not wait for an ACK**: proxy status telemetry (`0d e0`) towards HA and passive event forwarding towards `ALARM_MONITOR` (when `requires_ack=False`) do not hold the pipeline.
 
 ---
@@ -252,7 +253,7 @@ Mode selection and setup instructions live in [install.md](install.md); the mode
 | `ACK_TIMEOUT_QUIET_SECONDS` | `60 s` | `visonic_proxy/const.py:56` | Silence on TCP and HTTPS required before closing a stale link. |
 | `IMAGE_TRANSFER_QUIET_SECONDS` | `90 s` | `visonic_proxy/const.py:63` | Window opened by a `0xAD 0x0B` image request in which HA requests to the panel are discarded. |
 | `IMAGE_TRANSFER_WARN_SECONDS` | `60 s` | `visonic_proxy/const.py:65` | Warn once when an image request produced no film frames. |
-| `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | A link with no received traffic is killed. |
+| `WATCHDOG_TIMEOUT` | `120 s` | `const.py:49` | A link with no received traffic and no panel HTTPS polling is killed. |
 | `STEALTH_MODE_TIMEOUT` | `45 s` | `const.py:52` | Safety net that reconnects the cloud if HA does not release stealth mode. |
 | `STEALTH_REENTRY_MIN_SECONDS` | `60 s` | `const.py:65` | A download retry loop cannot re-enter stealth (and drop the cloud link) sooner than this. |
 | `TRANSACTION_WINDOW_SECONDS` | `2.0 s` | `const.py:71` | Maximum ownership window of `active_alarm_owner`. |
