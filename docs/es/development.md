@@ -1,6 +1,6 @@
 # Desarrollo
 
-**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.6
+**Idioma:** Español | [English](../development.md) · **Sincronizado:** 1.4.7
 
 Todo lo necesario para modificar este proxy con seguridad: estructura, comandos, CI y checklist de release. Los comandos de abajo son los que ejecuta la CI, así que una ejecución local en verde implica una build en verde.
 
@@ -97,6 +97,7 @@ Cada dato tiene un único documento propietario; el resto enlaza a él.
 | Elección de modo/puerto para Home Assistant | [`DOCS.md`](../../DOCS.md) (y su espejo en español) |
 | Opciones, defaults y configuración del panel | [install.md](install.md) |
 | Comportamiento del protocolo, timeouts y ciclo de vida | [architecture.md](architecture.md) |
+| Imágenes de cámaras PIR y vídeo *bajo demanda* (comportamiento verificado, diagnóstico, alternativas) | [camera-video.md](camera-video.md) |
 | Contrato de petición/respuesta WebSocket | [websocket-api.md](websocket-api.md) |
 | Comparativa con upstream | [fork-changes.md](fork-changes.md) |
 | Comandos de verificación | [development.md](development.md) y [fork-changes.md](fork-changes.md#10-cómo-verificarlo) |

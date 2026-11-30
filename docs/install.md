@@ -1,8 +1,8 @@
 # Installation and configuration
 
-**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.6
+**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.7
 
-This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.6.
+This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.7.
 
 ## Requirements
 
@@ -65,6 +65,8 @@ Enter **Installer Mode** with the **Master Installer code** (default `9999`, not
 3. Exit installer mode.
 
 > **Keep Receiver 1 configured.** Leaving `IP RCVR 1` pointing at PowerManage lets you fall back to the official server if you stop using the proxy.
+>
+> **The order matters if the panel has a SIM.** With a GSM/GPRS module reporting to PowerManage, `IP RCVR 2` must keep pointing at PowerManage (the mobile network cannot route to a LAN address), so the proxy goes in `IP RCVR 1` instead. Both orders work for the proxy; the verified one and its effect on camera video are documented in [camera-video.md](camera-video.md).
 
 ### Block the panel's access to PowerManage
 
@@ -74,7 +76,7 @@ The panel must not be able to reach PowerManage directly, otherwise it keeps byp
 - Do **not** block Home Assistant's outbound access: the add-on needs it to reach PowerManage.
 - If the panel does not connect the first time, unplug its Ethernet cable for ~30 s and reconnect it; the proxy log shows when the panel connects.
 
-The proxy serves the same handler on `8443` (panel polling, `/scripts/update.php`) and on `8442`, the secondary panel-facing port that PowerLink 3.1 firmware may use for PIR camera film frame uploads (`/scripts/pir_film.php`). Both are configurable: `WEBSERVER_PORT`, `WEBSERVER_ALT_PORT` (set the latter to `0` to listen on `8443` only). If camera images/video never appear, check that `8442` is published and reachable from the panel.
+The proxy serves the same handler on `8443` (panel polling, `/scripts/update.php`) and on `8442`, a second panel-facing port, both configurable (`WEBSERVER_PORT`, `WEBSERVER_ALT_PORT`; set the latter to `0` to listen on `8443` only). The camera film endpoint (`/scripts/pir_film.php`) is served on both. **In the hardware tested, the module did not upload the film to the proxy at all, even with both ports published:** it kept trying to reach PowerManage, so the block above is what makes the app's *on demand* video fail. That is a property of the module, not of these ports. See [camera-video.md](camera-video.md) for the verified behaviour, the log signatures and the options.
 
 ## Connect Home Assistant
 
@@ -114,13 +116,14 @@ The image runs the same entrypoint as the add-on with `/data` as the working dir
 | Panel never appears | Log must show the panel connecting on `5001`. Re-check `IP RCVR 2`, the `all *backup` reporting setting, and that PowerManage is blocked for the panel (not for HA). Reconnect the panel cable for ~30 s. |
 | Home Assistant cannot connect | Socket mode uses `5002`, WebSocket mode uses `8082`; only one is open at a time, and the matching integration must be used. |
 | Repeated PowerManage disconnects | Usually a stale panel session. Confirm you are on 1.4.x (frame reassembly and HELLO handling), then check the log at `message_log_level: 3`. |
-| Link dies after ~2 min of silence | The watchdog (`WATCHDOG_TIMEOUT = 120 s`) closed a link with no received traffic. Check the LAN path and the panel power. |
+| Link dies after ~2 min of silence | Fixed in **1.4.7**: the watchdog (`WATCHDOG_TIMEOUT = 120 s`) now also accepts the panel's `/scripts/update.php` polling as liveness, so a busy panel is kept instead of closed. On older versions you see `WATCHDOG -> Disconnecting … due to inactivity` followed by a reconnect storm. |
 | WebSocket client gets HTTP 401 | `Authorization: Bearer <websocket.auth_key>` is required and compared in full. |
-| Camera images / app video never arrive | The panel uploads PIR film frames to `/scripts/pir_film.php`. Check that `8442` and `8443` are published and reachable from the panel, set `message_log_level: 3` and look for `RECEIVED CAMERA IMAGE n of m`. `IMAGE REQUEST: zone N, M frame(s)` means PowerManage asked the panel and the proxy is holding Home Assistant back for `IMAGE_TRANSFER_QUIET_SECONDS`; `No film frames received …` afterwards means the module uploaded nothing to this host (it may be sending the film to PowerManage directly — a firewall or NAT question, not a proxy one). A `502` in the log means PowerManage did not accept the frame; see [architecture.md](architecture.md). |
+| Camera images / app video never arrive | Almost always the film upload leaving the panel towards PowerManage instead of towards the proxy; see [camera-video.md](camera-video.md). Quick check: `IMAGE REQUEST: zone N, M frame(s)` means the request arrived; `WEB REQUEST … /scripts/pir_film.php` means the film reached the proxy; `No film frames received …` after 60 s means the module uploaded nothing here. A `502` means PowerManage rejected the frame the proxy relayed. |
 | Need protocol detail | Raise `message_log_level` to `4` or `5` and `log_level` to `debug`; remember to lower them again, they are verbose. |
 
 ## See also
 
 - [Architecture & message flow](architecture.md) — ports, pipelines, arbitration and lifecycle.
+- [PIR camera images and video](camera-video.md) — how the film upload works, what was verified and what to do when the app's video never arrives.
 - [WebSocket API](websocket-api.md) — requests, responses and async pushes.
 - [Why this fork](fork-changes.md) — what changed compared with upstream and how it is verified.

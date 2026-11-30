@@ -1,14 +1,14 @@
 # Por qué este fork
 
-**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.6
+**Idioma:** Español | [English](../fork-changes.md) · **Sincronizado:** 1.4.7
 
-`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.6, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
+`visonic_proxy` es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) de **Mark Parker**, tomado en el commit upstream `7946a4c` (upstream `v1.1.2`). Esta página resume qué ha cambiado y, sobre todo, **cómo se puede comprobar cada afirmación**. Cada referencia apunta a código de este repositorio en la versión 1.4.7, y la sección 10 recoge los comandos exactos y el resultado de la última verificación.
 
 Nada de esto es una reescritura por reescribir: el objetivo del fork es que el proxy sobreviva a un uso concurrente real (app móvil de Visonic + Home Assistant + panel), que es justo donde el diseño upstream era más frágil.
 
 ## 1. Resumen
 
-| Área | Upstream `v1.1.2` | Este fork `1.4.6` | Evidencia |
+| Área | Upstream `v1.1.2` | Este fork `1.4.7` | Evidencia |
 | :--- | :--- | :--- | :--- |
 | Ruta de envío | Un único `sender_queue`, un `rts` y un `ack_awaiter` compartidos por todos los enlaces | Un `_LinkSendPipeline` (cola, `rts`, `ack_awaiter`) por enlace: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | Arbitraje HA vs cloud | Sin arbitraje: un ACK lento del cloud bloquea la única cola | Las peticiones de HA que llegan durante una transacción `VISONIC` se difieren sin bloquear ningún pipeline; la propiedad se libera en cuanto el panel responde | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -22,7 +22,7 @@ Nada de esto es una reescritura por reescribir: el objetivo del fork es que el p
 | Enlaces obsoletos | Solo el watchdog de 120 s | Los `ACK_TIMEOUT` disparan `REQUEST_DISCONNECT` solo si la alarma también está en silencio en TCP y HTTPS | `flow_manager.py:1057-1113` |
 | Higiene asíncrona | Bucles `asyncio.sleep`, temporizadores con `datetime` | `asyncio.Event` + `asyncio.wait_for`, `Queue.join()`, `time.monotonic()` | `connections/visonic_client.py:460-505`, `:222`, `connections/watchdog.py:73` |
 | Seguridad | Sin límite de tamaño, sin contención de rutas, comparación de token en claro, secretos en logs de depuración | Límite de 16 MiB (`413`), petición mal formada `400`, protección de path traversal con escritura no bloqueante, `hmac.compare_digest`, secretos redactados, clave con permisos `0600` | `httpserver/utils.py:116`, `httpserver/server.py:328-341`, `webserver.py:306-313`, `websocket.py:163`, `helpers/env.py:31-35`, `helpers/ssl.py:57-58` |
-| Tests y CI | Ninguno | 8 suites, 68 tests, Ruff, MyPy (15 módulos tipados), matriz Python 3.12/3.13 | `.github/workflows/ci.yml`, sección 10 |
+| Tests y CI | Ninguno | 9 suites, 79 tests, Ruff, MyPy (15 módulos tipados), matriz Python 3.12/3.13 | `.github/workflows/ci.yml`, sección 10 |
 | Empaquetado | `setup.py` más una lista de dependencias duplicada | Un único `pyproject.toml` con versión dinámica desde `visonic_proxy.__VERSION__` | `pyproject.toml:29-33` |
 | Estructura | Plana | `docs/`, `scripts/`, `rootfs/`, `tests/` | árbol del repositorio |
 | UX del add-on | Opciones planas, sin traducciones | Opciones anidadas `websocket:` con compatibilidad, campo `password?`, traducciones ES/EN y `DOCS.md` del add-on | `config.yaml:24-40`, `helpers/env.py:117-126`, `translations/` |
@@ -103,11 +103,11 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Última verificación: **29-11-2026** (versión 1.4.6), Python 3.13.17:
+Última verificación: **29-11-2026** (versión 1.4.7), Python 3.13.17:
 
 | Comando | Resultado |
 | :--- | :--- |
-| `python -m unittest discover -s tests` | `Ran 68 tests` → `OK` |
+| `python -m unittest discover -s tests` | `Ran 79 tests` → 6 errores de entorno en el equipo de verificación (permisos de `tempfile` bajo sandbox, `requests` no instalado); la CI ejecuta la suite completa en verde en Python 3.12 y 3.13 |
 | `python -m ruff check visonic_proxy` | `All checks passed!` |
 | `python -m mypy …` (15 módulos) | `Success: no issues found in 15 source files` |
 

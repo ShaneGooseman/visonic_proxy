@@ -1,8 +1,8 @@
 # API WebSocket
 
-**Idioma:** Español | [English](../websocket-api.md) · **Sincronizado:** 1.4.6
+**Idioma:** Español | [English](../websocket-api.md) · **Sincronizado:** 1.4.7
 
-Referencia de la API JSON que expone el add-on en **modo WebSocket** (`websocket.enabled: true`), usada por la integración [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink). Todo lo aquí descrito está verificado contra `visonic_proxy/connections/websocket.py` en la versión 1.4.6.
+Referencia de la API JSON que expone el add-on en **modo WebSocket** (`websocket.enabled: true`), usada por la integración [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink). Todo lo aquí descrito está verificado contra `visonic_proxy/connections/websocket.py` en la versión 1.4.7.
 
 > **Puertos:** el servidor WebSocket escucha en `8082`. Los puertos `5001`, `8442` y `8443` pertenecen al panel y nunca se usan en la integración. La elección de modo está en [instalación](install.md).
 
@@ -150,7 +150,7 @@ Solicita una imagen a una zona con cámara PIR. El proxy responde de inmediato y
 
 Respuesta: `{"request": "image", "result": "success"}`.
 
-> **No verificado:** los requisitos del panel para las imágenes PIR (por ejemplo una opción de subida de imágenes) son configuración del propio panel y el proxy no los comprueba ni los detecta. Si no llega ninguna imagen, revisa los ajustes de cámara del panel y el log con nivel de mensajes 4–5.
+> **Comportamiento verificado (30-11-2026):** la petición llega al panel y el módulo la acepta (`IMAGE REQUEST: zone N, M frame(s)` en el log), pero el módulo sube el film a **PowerManage**, no al proxy, así que puede no llegar ningún envío `new_image`. El proxy retiene a Home Assistant durante `IMAGE_TRANSFER_QUIET_SECONDS` mientras espera y registra `No film frames received …` si no llega nada. Lee [camera-video.md](camera-video.md) antes de depurar esto: lista las firmas exactas del log, la regla de firewall que rompe la subida y las opciones.
 
 ## `send_raw_command`
 

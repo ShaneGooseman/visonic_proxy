@@ -1,11 +1,11 @@
 # Visonic Proxy
 
-[English](README.md) | **Español** · *Sincronizado: 1.4.6*
+[English](README.md) | **Español** · *Sincronizado: 1.4.7*
 
 Un proxy para centrales Visonic PowerMaster con módulo **PowerLink 3.1**, para que la app móvil de Visonic (PowerManage) y Home Assistant puedan hablar con el mismo panel a la vez.
 
 [![CI](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneGooseman/visonic_proxy/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-1.4.6-blue)
+![Versión](https://img.shields.io/badge/version-1.4.7-blue)
 ![Licencia](https://img.shields.io/badge/license-MIT-green)
 
 > **Aviso de fork:** este repositorio es un fork de [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy), creado y desarrollado originalmente por **Mark Parker (`@msp1974`)** (commit upstream `7946a4c`, `v1.1.2`). Se conservan los avisos originales de copyright y licencia: MIT para el proyecto ([LICENSE](LICENSE)) y Apache-2.0 para `visonic_proxy/connections/httpserver/` ([NOTICE](NOTICE)).
@@ -30,9 +30,11 @@ Comparativa completa y evidencias: **[docs/es/fork-changes.md](docs/es/fork-chan
 | [Visonic Alarm Panel](https://github.com/davesmeghead/visonic) — modo socket | `false` (Off) | **`5002`** |
 | [Visonic Powerlink](https://github.com/msp1974/visonic_powerlink) — modo WebSocket | `true` (On) | **`8082`** |
 
-Los puertos `5001`, `8442` y `8443` son del panel (TCP PowerLink 3.1 y HTTPS, incluidas las subidas de fotogramas de las cámaras PIR); no los uses nunca en la integración de Home Assistant.
+Los puertos `5001`, `8442` y `8443` son del panel (TCP PowerLink 3.1 y HTTPS); no los uses nunca en la integración de Home Assistant.
 
 Diseñado solo para paneles **PowerMaster**; probado con **PowerMaster 10** y **PowerMaster 30**. El proyecto sigue en beta.
+
+> **Limitación conocida (verificada el 30-11-2026):** el vídeo *bajo demanda* de la app móvil no funciona detrás del proxy en el hardware probado. El módulo sube el film de las cámaras directamente a PowerManage, y la regla de firewall que mantiene al panel fuera de PowerManage (imprescindible para el proxy) hace que esa subida falle. Los sensores del panel, su estado y el armado/desarmado siguen funcionando. Ver [docs/es/camera-video.md](docs/es/camera-video.md) para las evidencias y las opciones.
 
 ## Puesta en marcha rápida (add-on de Home Assistant)
 
@@ -68,6 +70,7 @@ Detalle y equivalencia con variables de entorno: [docs/es/install.md](docs/es/in
 | :--- | :--- |
 | [docs/es/install.md](docs/es/install.md) | Instalación, configuración del panel, firewall y problemas. |
 | [docs/es/architecture.md](docs/es/architecture.md) | Flujo de mensajes, pipelines, arbitraje y ciclo de vida. |
+| [docs/es/camera-video.md](docs/es/camera-video.md) | Imágenes de cámaras PIR y vídeo *bajo demanda*: comportamiento verificado, diagnóstico y alternativas. |
 | [docs/es/websocket-api.md](docs/es/websocket-api.md) | Referencia de la API JSON WebSocket. |
 | [docs/es/fork-changes.md](docs/es/fork-changes.md) | Qué cambia respecto al upstream y cómo se verifica. |
 | [docs/es/development.md](docs/es/development.md) | Tests, linters, CI y checklist de release. |

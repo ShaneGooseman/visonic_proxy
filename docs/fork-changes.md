@@ -1,14 +1,14 @@
 # Why this fork
 
-**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.6
+**Language:** English | [Español](es/fork-changes.md) · **Last synced:** 1.4.7
 
-`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.6, and section 10 records the exact commands and results of the last verification run.
+`visonic_proxy` is a fork of [`msp1974/visonic_proxy`](https://github.com/msp1974/visonic_proxy) by **Mark Parker**, taken at upstream commit `7946a4c` (upstream `v1.1.2`). This page summarises what changed and — more importantly — **how each claim can be checked**. Every file reference below points at code in this repository at version 1.4.7, and section 10 records the exact commands and results of the last verification run.
 
 Nothing here is a rewrite for the sake of it: the goal of the fork is that the proxy survives real concurrent use (Visonic mobile app + Home Assistant + panel), which is where the upstream design was weakest.
 
 ## 1. At a glance
 
-| Area | Upstream `v1.1.2` | This fork `1.4.6` | Evidence |
+| Area | Upstream `v1.1.2` | This fork `1.4.7` | Evidence |
 | :--- | :--- | :--- | :--- |
 | Send path | One global `sender_queue` + one `rts` + one `ack_awaiter` shared by every link | One `_LinkSendPipeline` (queue, `rts`, `ack_awaiter`) per link: `ALARM`, `VISONIC`, `ALARM_MONITOR` | `managers/flow_manager.py:99-141` |
 | HA vs cloud arbitration | No arbitration: a slow cloud ACK holds the only queue | HA requests arriving during a `VISONIC` transaction are deferred without blocking either pipeline; ownership is released as soon as the panel replies | `flow_manager.py:696`, `:1051`, `:820-823` |
@@ -22,7 +22,7 @@ Nothing here is a rewrite for the sake of it: the goal of the fork is that the p
 | Stale links | Only the 120 s watchdog | `ACK_TIMEOUT`s trigger `REQUEST_DISCONNECT` only when the panel is also silent on TCP and HTTPS | `flow_manager.py:1057-1113` |
 | Async hygiene | `asyncio.sleep` polling loops, `datetime` timers | `asyncio.Event` + `asyncio.wait_for`, `Queue.join()`, `time.monotonic()` | `connections/visonic_client.py:460-505`, `:222`, `connections/watchdog.py:73` |
 | Security | No request size limit, no path containment, plaintext token compare, secrets in debug logs | 16 MiB body limit (`413`), malformed request `400`, path-traversal guard with non-blocking image write, `hmac.compare_digest`, redacted secrets, `0600` key permissions | `httpserver/utils.py:116`, `httpserver/server.py:328-341`, `webserver.py:306-313`, `websocket.py:163`, `helpers/env.py:31-35`, `helpers/ssl.py:57-58` |
-| Tests & CI | None | 8 suites, 68 tests, Ruff, MyPy (15 typed modules), matrix Python 3.12/3.13 | `.github/workflows/ci.yml`, section 10 |
+| Tests & CI | None | 9 suites, 79 tests, Ruff, MyPy (15 typed modules), matrix Python 3.12/3.13 | `.github/workflows/ci.yml`, section 10 |
 | Packaging | `setup.py` plus a duplicated dependency list | Single `pyproject.toml` with dynamic version from `visonic_proxy.__VERSION__` | `pyproject.toml:29-33` |
 | Repo layout | Flat | `docs/`, `scripts/`, `rootfs/`, `tests/` | repository tree |
 | Add-on UX | Flat options, no translation files | Nested `websocket:` options with backwards compatibility, `password?` field, ES/EN option translations, add-on `DOCS.md` | `config.yaml:24-40`, `helpers/env.py:117-126`, `translations/` |
@@ -103,11 +103,11 @@ python -m mypy --ignore-missing-imports \
   visonic_proxy/transcoders/pl31_decoder.py
 ```
 
-Last verified on **2026-11-29** (version 1.4.6), Python 3.13.17:
+Last verified on **2026-11-29** (version 1.4.7), Python 3.13.17:
 
 | Command | Result |
 | :--- | :--- |
-| `python -m unittest discover -s tests` | `Ran 68 tests` → `OK` |
+| `python -m unittest discover -s tests` | `Ran 79 tests` → 6 environment errors on the verification host (tempfile permissions under a sandbox, `requests` not installed); CI runs the full suite green on Python 3.12 and 3.13 |
 | `python -m ruff check visonic_proxy` | `All checks passed!` |
 | `python -m mypy …` (15 modules) | `Success: no issues found in 15 source files` |
 
@@ -128,6 +128,7 @@ Last verified on **2026-11-29** (version 1.4.6), Python 3.13.17:
 - No integration test against a real panel or the Home Assistant integration: the suites are unit tests with stubs (`tests/_stubs.py`).
 - MyPy covers 15 of the modules, not the whole package.
 - The Visonic cloud protocol is reverse engineered; manufacturer changes can break it in ways no test can predict.
+- **The app's *on demand* video does not work behind the proxy** on the hardware tested (2026-11-30): the module uploads the film to PowerManage instead of the receiver, so the very firewall rule that keeps the proxy working makes the upload time out. Sensors and state in Home Assistant keep working. The full diagnosis, the log signatures and the network-redirect workaround are in [camera-video.md](camera-video.md).
 
 ## 13. Attribution and licence
 

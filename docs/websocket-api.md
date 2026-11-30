@@ -1,8 +1,8 @@
 # WebSocket API
 
-**Language:** English | [Español](es/websocket-api.md) · **Last synced:** 1.4.6
+**Language:** English | [Español](es/websocket-api.md) · **Last synced:** 1.4.7
 
-Reference for the JSON API exposed when the add-on runs in **WebSocket mode** (`websocket.enabled: true`), used by the [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink) integration. Everything here is verified against `visonic_proxy/connections/websocket.py` at version 1.4.6.
+Reference for the JSON API exposed when the add-on runs in **WebSocket mode** (`websocket.enabled: true`), used by the [`msp1974/visonic_powerlink`](https://github.com/msp1974/visonic_powerlink) integration. Everything here is verified against `visonic_proxy/connections/websocket.py` at version 1.4.7.
 
 > **Ports:** the WebSocket server listens on `8082`. Ports `5001`, `8442` and `8443` belong to the panel and are never used by the integration. See [install.md](install.md) for the mode selection.
 
@@ -150,7 +150,7 @@ Requests an image from a PIR camera zone. The proxy answers immediately and the 
 
 Response: `{"request": "image", "result": "success"}`.
 
-> **Not verified:** the panel-side requirements for PIR images (for example an "upload film"/image option) are a property of the panel configuration and are not enforced or detected by the proxy. If no image arrives, check the panel's camera settings and the log at message level 4–5.
+> **Verified behaviour (2026-11-30):** the request reaches the panel and the module accepts it (`IMAGE REQUEST: zone N, M frame(s)` in the log), but the module uploads the film to **PowerManage**, not to the proxy, so no `new_image` push may follow. The proxy holds Home Assistant back for `IMAGE_TRANSFER_QUIET_SECONDS` while it waits and logs `No film frames received …` if nothing arrives. Read [camera-video.md](camera-video.md) before debugging this: it lists the exact log signatures, the firewall rule that breaks the upload and the options.
 
 ## `send_raw_command`
 

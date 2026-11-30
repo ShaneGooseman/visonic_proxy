@@ -1,8 +1,8 @@
 # Instalación y configuración
 
-**Idioma:** Español | [English](../install.md) · **Sincronizado:** 1.4.6
+**Idioma:** Español | [English](../install.md) · **Sincronizado:** 1.4.7
 
-Esta guía lleva un panel PowerMaster con módulo PowerLink 3.1 hasta un proxy funcionando, bien como add-on de Home Assistant (recomendado) o en modo standalone/Docker. Los valores, defaults y puertos proceden de `config.yaml`, `visonic_proxy/const.py` y `rootfs/run.sh` en la versión 1.4.6.
+Esta guía lleva un panel PowerMaster con módulo PowerLink 3.1 hasta un proxy funcionando, bien como add-on de Home Assistant (recomendado) o en modo standalone/Docker. Los valores, defaults y puertos proceden de `config.yaml`, `visonic_proxy/const.py` y `rootfs/run.sh` en la versión 1.4.7.
 
 ## Requisitos
 
@@ -65,6 +65,8 @@ Entra en **Modo Instalador** con el **código de Instalador Maestro** (por defec
 3. Sal del modo instalador.
 
 > **Mantén configurado el Receiver 1.** Dejar `IP RCVR 1` apuntando a PowerManage te permite volver al servidor oficial si dejas de usar el proxy.
+>
+> **El orden importa si el panel tiene SIM.** Con un módulo GSM/GPRS que reporta a PowerManage, `IP RCVR 2` debe seguir apuntando a PowerManage (la red móvil no puede enrutar a una dirección de LAN), así que el proxy va en `IP RCVR 1`. Los dos órdenes funcionan para el proxy; el verificado y su efecto sobre el vídeo de las cámaras están documentados en [camera-video.md](camera-video.md).
 
 ### Bloquear el acceso del panel a PowerManage
 
@@ -74,7 +76,7 @@ El panel no debe poder alcanzar PowerManage directamente, o seguirá saltándose
 - **No** bloquees la salida de Home Assistant: el add-on la necesita para llegar a PowerManage.
 - Si el panel no conecta la primera vez, desconecta su cable Ethernet unos 30 s y vuelve a conectarlo; el log del proxy muestra cuándo se conecta el panel.
 
-El proxy sirve el mismo handler en `8443` (polling del panel, `/scripts/update.php`) y en `8442`, el puerto secundario del panel que el firmware PowerLink 3.1 puede usar para subir los fotogramas de la cámara PIR (`/scripts/pir_film.php`). Ambos son configurables: `WEBSERVER_PORT` y `WEBSERVER_ALT_PORT` (pon este último a `0` para escuchar solo en `8443`). Si las imágenes o el vídeo de la app nunca aparecen, comprueba que `8442` está publicado y accesible desde el panel.
+El proxy sirve el mismo handler en `8443` (polling del panel, `/scripts/update.php`) y en `8442`, un segundo puerto orientado al panel; ambos son configurables (`WEBSERVER_PORT` y `WEBSERVER_ALT_PORT`; pon este último a `0` para escuchar solo en `8443`). El endpoint del film de las cámaras (`/scripts/pir_film.php`) se sirve en los dos. **En el hardware probado el módulo no subió el film al proxy en ningún caso, ni siquiera con los dos puertos publicados:** seguía intentando alcanzar PowerManage, así que el bloqueo anterior es lo que hace fallar el vídeo *bajo demanda* de la app. Es una propiedad del módulo, no de estos puertos. Ver [camera-video.md](camera-video.md) para el comportamiento verificado, las firmas en el log y las opciones.
 
 ## Conectar Home Assistant
 
@@ -114,13 +116,14 @@ La imagen usa el mismo entrypoint que el add-on, con `/data` como directorio de 
 | El panel no aparece | El log debe mostrar la conexión del panel en `5001`. Revisa `IP RCVR 2`, el ajuste `all *backup` y que PowerManage esté bloqueado para el panel (no para HA). Reconecta el cable del panel unos 30 s. |
 | Home Assistant no conecta | El modo Socket usa `5002` y el modo WebSocket `8082`; solo hay uno abierto a la vez y hay que usar la integración correspondiente. |
 | Desconexiones repetidas de PowerManage | Normalmente una sesión obsoleta del panel. Confirma que estás en 1.4.x (reensamblado de tramas y gestión de HELLO) y revisa el log con `message_log_level: 3`. |
-| El enlace muere tras ~2 min de silencio | El watchdog (`WATCHDOG_TIMEOUT = 120 s`) cerró un enlace sin tráfico recibido. Revisa la red local y la alimentación del panel. |
+| El enlace muere tras ~2 min de silencio | Corregido en **1.4.7**: el watchdog (`WATCHDOG_TIMEOUT = 120 s`) acepta ahora el polling de `/scripts/update.php` como señal de vida, así que un panel ocupado se mantiene en lugar de cerrarse. En versiones anteriores verás `WATCHDOG -> Disconnecting … due to inactivity` seguido de una tormenta de reconexiones. |
 | El cliente WebSocket recibe HTTP 401 | Se exige `Authorization: Bearer <websocket.auth_key>` y se compara completo. |
-| Las imágenes de cámara o el vídeo de la app nunca llegan | El panel sube los fotogramas a `/scripts/pir_film.php`. Comprueba que `8442` y `8443` están publicados y accesibles desde el panel, pon `message_log_level: 3` y busca `RECEIVED CAMERA IMAGE n of m`. `IMAGE REQUEST: zone N, M frame(s)` significa que PowerManage se lo pidió al panel y el proxy está reteniendo a Home Assistant durante `IMAGE_TRANSFER_QUIET_SECONDS`; si después aparece `No film frames received …`, el módulo no subió nada a este host (puede estar enviando el film directamente a PowerManage: eso es un tema de firewall o NAT, no del proxy). Un `502` en el log significa que PowerManage no aceptó el fotograma; ver [architecture.md](architecture.md). |
+| Las imágenes de cámara o el vídeo de la app nunca llegan | Casi siempre es la subida del film saliendo del panel hacia PowerManage en lugar de hacia el proxy; ver [camera-video.md](camera-video.md). Comprobación rápida: `IMAGE REQUEST: zone N, M frame(s)` significa que la petición llegó; `WEB REQUEST … /scripts/pir_film.php` que el film alcanzó el proxy; `No film frames received …` a los 60 s que el módulo no subió nada aquí. Un `502` significa que PowerManage rechazó el fotograma que el proxy reenvió. |
 | Necesitas detalle de protocolo | Sube `message_log_level` a `4` o `5` y `log_level` a `debug`; vuelve a bajarlos después, son muy verbosos. |
 
 ## Ver también
 
 - [Arquitectura y flujo de mensajes](architecture.md) — puertos, pipelines, arbitraje y ciclo de vida.
+- [Imágenes de cámaras PIR y vídeo](camera-video.md) — cómo funciona la subida del film, qué se verificó y qué hacer cuando el vídeo de la app no llega.
 - [API WebSocket](websocket-api.md) — peticiones, respuestas y envíos asíncronos.
 - [Por qué este fork](fork-changes.md) — qué cambia respecto al upstream y cómo se verifica.

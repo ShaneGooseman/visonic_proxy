@@ -2,6 +2,20 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.7] - 2026-11-30
+
+Documentation-only release. No functional change: it records what was verified about the camera film path and removes statements that turned out to be wrong.
+
+### Added
+- [`docs/camera-video.md`](docs/camera-video.md) and [`docs/es/camera-video.md`](docs/es/camera-video.md): **PIR camera images and video on demand**. How the film upload works, what was verified on real hardware (2026-11-30, PowerMaster + PowerLink 3.1), the failure mode reproduced (the module uploads the film to PowerManage, so the firewall rule the proxy needs makes it time out: 26-49 s of silence after the capture is accepted, no frame ever reaching `8442`/`8443`), the log signatures to look for, the three topologies with what each one gives you, and the network-redirect workaround.
+
+### Changed
+- **Corrected a misleading statement**: serving `/scripts/pir_film.php` on `8442` is necessary but not sufficient. The docs said the panel uploads film frames there and that publishing the port is the fix; the verified behaviour is that the module may never use it (`docs/install.md`, `docs/architecture.md`, `DOCS.md` and their Spanish mirrors).
+- `docs/websocket-api.md`: the `image` request no longer says "not verified" — it carries the verified behaviour and links to the new page.
+- `docs/fork-changes.md`: "Known limitations" now includes the *on demand* video limitation, and the test inventory is updated (9 suites, 79 tests; the previous table still said 8 suites and 68 tests).
+- `docs/install.md`: the "link dies after ~2 min" troubleshooting entry described the pre-1.4.6 watchdog behaviour; it now documents the 1.4.6 liveness rule.
+- `README.md`, `README.es.md`, `DOCS.md`, `DOCS.es.md` and the documentation maps point at the new page and state the limitation up front.
+
 ## [1.4.6] - 2026-11-30
 
 ### Fixed

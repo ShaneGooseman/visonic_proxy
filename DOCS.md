@@ -1,6 +1,6 @@
 # Visonic Proxy Add-on
 
-**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.6*
+**English** | [Español](https://github.com/ShaneGooseman/visonic_proxy/blob/main/DOCS.es.md) · *Last synced: 1.4.7*
 
 Proxy for Visonic PowerMaster (10 / 30) panels with a PowerLink 3.1 module, so
 Home Assistant and the Visonic mobile app (PowerManage) can work simultaneously.
@@ -45,5 +45,6 @@ are required; see the installation guide for the exact panel options.
 
 - Installation, panel configuration and troubleshooting: <https://github.com/ShaneGooseman/visonic_proxy/blob/main/docs/install.md>
 - Architecture and message flow: <https://github.com/ShaneGooseman/visonic_proxy/blob/main/docs/architecture.md>
+- PIR camera images and *on demand* video: <https://github.com/ShaneGooseman/visonic_proxy/blob/main/docs/camera-video.md>
 - WebSocket API: <https://github.com/ShaneGooseman/visonic_proxy/blob/main/docs/websocket-api.md>
 - Why this fork, with evidence: <https://github.com/ShaneGooseman/visonic_proxy/blob/main/docs/fork-changes.md>

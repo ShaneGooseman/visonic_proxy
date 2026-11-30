@@ -1,10 +1,10 @@
 # Architecture & message flow
 
-**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.6
+**Language:** English | [Español](es/architecture.md) · **Last synced:** 1.4.7
 
 This document describes, with diagrams, how messages travel between the **alarm control panel (PowerMaster / PowerLink 3.1)**, **Home Assistant (`ALARM_MONITOR`)** and the **Visonic PowerManage cloud (`VISONIC`)**, including concurrency control, `msg_id` translation and error handling.
 
-Everything below is verified against the code at version 1.4.6; constants and thresholds are listed with their source file so they can be re-checked after a change.
+Everything below is verified against the code at version 1.4.7; constants and thresholds are listed with their source file so they can be re-checked after a change.
 
 ---
 
@@ -17,7 +17,7 @@ The proxy is a TCP/HTTPS intermediary with **independent send pipelines per link
 | `ALARM` | panel → proxy | TCP `:5001` (PowerLink 3.1) | `connections/server.py` (`ServerConnection`) |
 | `VISONIC` | proxy → cloud | TCP `:5001` (PowerLink 3.1) | `connections/client.py` (`ClientConnection`) |
 | `ALARM_MONITOR` | HA → proxy | TCP `:5002` (raw binary) or WebSocket `:8082` (JSON) | `server.py` + `flow_manager._extract_raw_frames`, or `connections/websocket.py` + `connections/visonic_client.py` |
-| — | panel → proxy | HTTPS `:8443` (`/scripts/update.php`) and `:8442` (PIR film frames) | `connections/webserver.py` + `connections/httpserver/` |
+| — | panel → proxy | HTTPS `:8443` (`/scripts/update.php`) and `:8442` (film frames, if the module uses it) | `connections/webserver.py` + `connections/httpserver/` |
 
 ```mermaid
 flowchart LR
@@ -233,7 +233,7 @@ flowchart TD
 | Port / channel | Protocol | Format | Purpose |
 | :--- | :--- | :--- | :--- |
 | `8443` | HTTPS (`Webserver`) | JSON (`/scripts/update.php`) | Panel polling; forwarding with the TLS pool and `ka_time <= 10 s`. |
-| `8442` | HTTPS (`Webserver`, same handler) | Film frame body (`/scripts/pir_film.php`) | Secondary panel port used by some PowerLink 3.1 firmware for PIR camera image/film uploads; relayed to PowerManage with a 20 s budget, `502` when it fails, and a local copy plus `new_image` event for Home Assistant. |
+| `8442` | HTTPS (`Webserver`, same handler) | Film frame body (`/scripts/pir_film.php`) | Second panel-facing port. It serves the film endpoint with the same handler as `8443`, relays it to PowerManage with a 20 s budget (`502` when it fails) and keeps a local copy plus a `new_image` event for Home Assistant. **In the hardware tested the module never uploaded the film here** — it tried to reach PowerManage instead, so this port alone does not make the app's video work. See [camera-video.md](camera-video.md). |
 | `5001` (`ALARM`) | TCP (`ServerConnection`) | PowerLink 3.1 (`\n` + CRC16 + LEN + payload + `\r`) | Persistent link with the alarm panel (`TCP_NODELAY`). |
 | `5001` (`VISONIC`) | TCP (`ClientConnection`) | PowerLink 3.1 | Persistent link to PowerManage (`TCP_NODELAY`). |
 | `5002` (`ALARM_MONITOR`) | TCP (`ServerConnection`) | Raw binary (`0x0d ... 0x0a`) | HA integration in Socket mode (`ShaneGooseman/visonic` — recommended — or `davesmeghead/visonic`), reassembled by `_extract_raw_frames`. |

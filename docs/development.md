@@ -1,6 +1,6 @@
 # Development
 
-**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.6
+**Language:** English | [Español](es/development.md) · **Last synced:** 1.4.7
 
 Everything a contributor needs to change this proxy safely: layout, commands, CI and the release checklist. The commands below are the ones CI actually runs, so a green local run means a green build.
 
@@ -97,6 +97,7 @@ Each fact has exactly one owner document; everything else links to it.
 | Mode/port decision for Home Assistant | [`DOCS.md`](../DOCS.md) (and its Spanish mirror) |
 | Add-on options, defaults and panel setup | [install.md](install.md) |
 | Protocol behaviour, timeouts and lifecycle | [architecture.md](architecture.md) |
+| PIR camera images and *on demand* video (verified behaviour, diagnosis, workarounds) | [camera-video.md](camera-video.md) |
 | WebSocket request/response contract | [websocket-api.md](websocket-api.md) |
 | Comparison with upstream | [fork-changes.md](fork-changes.md) |
 | Verification commands | [development.md](development.md) and [fork-changes.md](fork-changes.md#10-how-to-verify) |
