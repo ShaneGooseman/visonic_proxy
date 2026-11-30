@@ -9,7 +9,8 @@ COPY requirements.txt /tmp/
 
 RUN \
     python3 -m ensurepip \
-    && pip3 install -r /tmp/requirements.txt
+    && pip3 install -r /tmp/requirements.txt \
+    && apk add --no-cache iptables
 
 COPY visonic_proxy /visonic_proxy
 COPY rootfs/run.sh /run.sh
@@ -22,6 +23,6 @@ RUN chmod a+x /run.sh
 CMD [ "/run.sh" ]
 
 LABEL \
-  io.hass.version="1.4.7" \
+  io.hass.version="1.4.8" \
   io.hass.type="addon" \
   io.hass.arch="aarch64|amd64"

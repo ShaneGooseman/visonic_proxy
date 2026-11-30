@@ -34,6 +34,7 @@ def install_missing_stubs():
     if "requests" not in sys.modules and importlib.util.find_spec("requests") is None:
         req = types.ModuleType("requests")
         req_exc = types.ModuleType("requests.exceptions")
+        req_exc.RequestException = type("RequestException", (Exception,), {})
         req_exc.ReadTimeout = type("ReadTimeout", (TimeoutError,), {})
         req_exc.JSONDecodeError = ValueError
         req.exceptions = req_exc

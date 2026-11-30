@@ -1,6 +1,6 @@
 name: "Visonic Proxy"
 description: "Visonic Proxy Server for Using Powerlink with Visonic Integration"
-version: "1.4.7"
+version: "1.4.8"
 slug: "visonic_proxy"
 url: https://github.com/ShaneGooseman/visonic_proxy
 init: false
@@ -8,23 +8,19 @@ arch:
   - aarch64
   - amd64
 startup: services
-host_network: false
-ports:
-  5001/tcp: 5001
-  5002/tcp: 5002
-  8082/tcp: 8082
-  8442/tcp: 8442
-  8443/tcp: 8443
-ports_description:
-  5001/tcp: "Visonic alarm panel (PowerLink 3.1 TCP) — panel only"
-  5002/tcp: "Home Assistant davesmeghead/visonic (Socket TCP, requires websocket.enabled: false)"
-  8082/tcp: "Home Assistant visonic_powerlink (WebSocket, requires websocket.enabled: true)"
-  8442/tcp: "Visonic alarm panel (HTTPS camera film uploads) — panel only"
-  8443/tcp: "Visonic alarm panel (HTTPS /scripts/update.php — panel only)"
+host_network: true
+privileged:
+  - NET_ADMIN
 map:
   - addon_config:rw
 options:
   visonic_host: "52.58.105.181"
+  message_port: 5001
+  webserver_port: 8443
+  webserver_alt_port: 8442
+  powerlink_interception: false
+  powerlink_target_ip: "80.24.100.224"
+  powerlink_panel_ip: "192.168.1.32"
   websocket:
     enabled: true
     ssl: false
@@ -34,6 +30,12 @@ options:
 
 schema:
   visonic_host: str
+  message_port: "int(1,65535)"
+  webserver_port: "int(1,65535)"
+  webserver_alt_port: "int(0,65535)"
+  powerlink_interception: bool
+  powerlink_target_ip: str
+  powerlink_panel_ip: str
   websocket:
     enabled: bool
     ssl: bool

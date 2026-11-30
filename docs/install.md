@@ -1,8 +1,8 @@
 # Installation and configuration
 
-**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.7
+**Language:** English | [Español](es/install.md) · **Last synced:** 1.4.8
 
-This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.7.
+This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working proxy, either as a Home Assistant add-on (recommended) or standalone/Docker. Values, defaults and ports below are taken from `config.yaml`, `visonic_proxy/const.py` and `rootfs/run.sh` at version 1.4.8.
 
 ## Requirements
 
@@ -10,6 +10,7 @@ This guide takes a PowerMaster panel with a PowerLink 3.1 module to a working pr
 - A Visonic PowerManage account, kept available: the proxy impersonates the panel towards PowerManage so the mobile app keeps working.
 - Home Assistant OS or Supervised for the add-on route; Python 3.12+ or Docker for the standalone route.
 - The panel and Home Assistant on the same LAN, with the panel able to reach the add-on host.
+- Transparent interception additionally requires a reserved/static IPv4 address for the panel and the add-on's host-network/`NET_ADMIN` access (described below). It is off by default.
 
 ## Choose the mode first
 
@@ -36,6 +37,12 @@ The add-on opens ports `5001`, `8442` and `8443` for the panel **always**. Only 
 | Option | Add-on default | Environment variable (standalone) | Meaning |
 | :--- | :--- | :--- | :--- |
 | `visonic_host` | `52.58.105.181` | `VISONIC_HOST` | PowerManage server the proxy connects to. |
+| `message_port` | `5001` | `MESSAGE_PORT` | PowerLink TCP listener and upstream PowerManage port. |
+| `webserver_port` | `8443` | `WEBSERVER_PORT` | Main HTTPS listener and upstream PowerManage HTTPS port. |
+| `webserver_alt_port` | `8442` | `WEBSERVER_ALT_PORT` | Secondary HTTPS listener; `0` disables it. |
+| `powerlink_interception` | `false` | `POWERLINK_INTERCEPTION` | Enables host-level IPv4 TCP redirection for the configured panel and target. |
+| `powerlink_target_ip` | `80.24.100.224` | `POWERLINK_TARGET_IP` | PowerManage destination to intercept. Independent of `visonic_host`. |
+| `powerlink_panel_ip` | `192.168.1.32` | `POWERLINK_PANEL_IP` | Source IPv4 address of the PowerLink module; reserve it in DHCP. |
 | `websocket.enabled` | `true` | `WEBSOCKET_MODE` | `true` = WebSocket listener on `8082`; `false` = TCP listener on `5002`. |
 | `websocket.ssl` | `false` | `WEBSOCKET_SSL` | TLS on the WebSocket listener, using `/data/certs`. |
 | `websocket.auth_key` | empty | `WEBSOCKET_AUTH_KEY` | Bearer token required on the WebSocket handshake. |
@@ -76,7 +83,64 @@ The panel must not be able to reach PowerManage directly, otherwise it keeps byp
 - Do **not** block Home Assistant's outbound access: the add-on needs it to reach PowerManage.
 - If the panel does not connect the first time, unplug its Ethernet cable for ~30 s and reconnect it; the proxy log shows when the panel connects.
 
-The proxy serves the same handler on `8443` (panel polling, `/scripts/update.php`) and on `8442`, a second panel-facing port, both configurable (`WEBSERVER_PORT`, `WEBSERVER_ALT_PORT`; set the latter to `0` to listen on `8443` only). The camera film endpoint (`/scripts/pir_film.php`) is served on both. **In the hardware tested, the module did not upload the film to the proxy at all, even with both ports published:** it kept trying to reach PowerManage, so the block above is what makes the app's *on demand* video fail. That is a property of the module, not of these ports. See [camera-video.md](camera-video.md) for the verified behaviour, the log signatures and the options.
+The proxy serves the same handler on its configured `WEBSERVER_PORT` and nonzero `WEBSERVER_ALT_PORT`. The camera film endpoint (`/scripts/pir_film.php`) is served on both. See [camera-video.md](camera-video.md) for the tested module behaviour.
+
+## Transparent PowerLink interception (optional)
+
+### Topology and traffic flow
+
+The PowerLink's receiver address remains the Home Assistant host. When its TCP connection is instead addressed to the configured PowerManage IP, the add-on's IPv4 `nat/PREROUTING` chain matches **both** the panel source address and target address and redirects each eligible port to the same local port. The proxy then handles the session and makes its separate upstream connection to `VISONIC_HOST`.
+
+```text
+PowerLink (reserved panel IP)
+  └─ TCP to powerlink_target_ip: MESSAGE_PORT / WEBSERVER_PORT / WEBSERVER_ALT_PORT
+       └─ host PREROUTING → local REDIRECT on the same port
+            └─ Visonic Proxy → VISONIC_HOST (independent upstream)
+```
+
+The ports come from the proxy's effective `Config` after add-on options/environment have been loaded. Duplicate values, port `0`, and Home Assistant integration ports `5002` and `8082` are omitted. UDP and every other TCP port are untouched. Keep the panel's Receiver 2 set to the add-on host; interception is a supplemental rule for connections aimed at the PowerManage address and does not rewrite the panel's Receiver setting.
+
+### Host access, prerequisites, and security
+
+Home Assistant's ordinary app network is isolated from the host. `NET_ADMIN` by itself only grants network administration in the container's network namespace; it does not make a rule there catch packets arriving on the host LAN. This add-on therefore declares `host_network: true` plus the `NET_ADMIN` capability, the smallest all-in-one add-on arrangement that puts the rule in the host network namespace. The add-on also installs the `iptables` command. These settings apply even while interception is disabled, because app networking/capabilities are static metadata.
+
+This grants the add-on powerful host-network access and lowers its security rating. Home Assistant's app documentation says to avoid host networking unless needed and to request only needed capabilities ([configuration reference](https://developers.home-assistant.io/docs/apps/configuration/), [security guidance](https://developers.home-assistant.io/docs/apps/security/)). Do not enable interception on a production alarm until the install, logs, and packet path have been smoke-tested on that exact Home Assistant OS/Supervised release and hardware. This repository cannot validate Supervisor policy, AppArmor, the host's iptables/nftables backend, or your LAN from a development workstation; a successful unit test is not proof that the host accepted or applied the rules.
+
+Before enabling it:
+
+1. Reserve the PowerLink's IPv4 address and set `powerlink_panel_ip` to it. Set `powerlink_target_ip` to the IPv4 address the module actually contacts (default `80.24.100.224`).
+2. Verify that the add-on logs report `PowerLink interception active` and list the expected TCP ports. The chain is named `VISONIC_POWERLINK`.
+3. Verify each flow from the panel and confirm Home Assistant still connects on `5002` or `8082`. Do this before relying on the alarm path.
+
+The add-on's listeners bind directly on the host when host networking is enabled; `ports:` mappings are no longer applicable. Keep the LAN firewall restricted to the panel and the HA integration clients. The DNAT rules themselves only match the configured source IP, destination IP and three configured service ports. A different panel IP, DHCP address change, another PowerManage IP, IPv6 traffic, or other ports bypasses these rules. `VISONIC_HOST` is the proxy's upstream and is not the interception target.
+
+### HTTPS and certificates
+
+The HTTPS flow is **terminated by the proxy**, not passed through as a TLS tunnel: the panel's TLS handshake ends at the proxy's HTTPS listener, which uses the add-on's generated, self-signed `/data/certs/cert.pem`; the proxy then creates a separate HTTPS request to `VISONIC_HOST`. The current upstream HTTP client uses `verify=False`. DNAT cannot make the PowerLink trust the generated certificate, and the panel's certificate validation/pinning behaviour has not been verified. Therefore HTTPS redirection may fail even when TCP reaches the add-on. Test the actual module; do not interpret an open port or successful TCP connect as verified TLS interception. This change does not perform TLS decryption of arbitrary traffic or install a trusted certificate on the panel.
+
+### Rule lifecycle and rollback
+
+At every add-on start the program first reconciles/removes any stale rules in its dedicated chain. If enabled, it installs one jump and one exact-match `REDIRECT` rule per eligible configured port. Graceful shutdown removes that jump and chain; repeated starts do not duplicate rules. A forced kill or power loss can skip shutdown cleanup; the next add-on start reconciles it, and disabling the option then restarting also removes stale rules. Do not manually flush the host's whole NAT table.
+
+To roll back normally, set `powerlink_interception` to `false`, save, and restart the add-on; check its log for stale-rule cleanup, then restore the panel/network settings you changed. If the app cannot start and rules remain, from a trusted HAOS host shell remove only this chain:
+
+```sh
+while iptables -w -t nat -C PREROUTING -j VISONIC_POWERLINK 2>/dev/null; do
+  iptables -w -t nat -D PREROUTING -j VISONIC_POWERLINK
+done
+iptables -w -t nat -F VISONIC_POWERLINK 2>/dev/null || true
+iptables -w -t nat -X VISONIC_POWERLINK 2>/dev/null || true
+```
+
+### Troubleshooting
+
+| Symptom | What to check |
+| :--- | :--- |
+| Startup reports permission/backend/iptables error | Confirm the installed add-on version includes `host_network`, `NET_ADMIN`, and the iptables package; check Home Assistant Supervisor/OS logs and release compatibility. Do not assume container-only `NET_ADMIN` is enough. |
+| The PowerLink still reaches PowerManage directly | Confirm panel IP reservation, target IP, and configured service ports; inspect only `iptables -t nat -S VISONIC_POWERLINK` and confirm the packet is IPv4 TCP. Other ports and IPv6 are intentionally not redirected. |
+| TCP arrives, but HTTPS fails | Check proxy TLS logs and whether the module accepts its generated self-signed certificate. Certificate pinning/trust has not been confirmed. |
+| Home Assistant integration stopped connecting | Confirm its port remains `5002` (Socket) or `8082` (WebSocket), and that those values were not chosen as proxy listener ports. They are always excluded from interception. |
+| Duplicate/stale rules after a crash | Restart the add-on; startup reconciliation rebuilds only its dedicated chain. If it cannot start, use the scoped rollback commands above. |
 
 ## Connect Home Assistant
 

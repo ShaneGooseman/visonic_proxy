@@ -24,6 +24,7 @@ from visonic_proxy.helpers.env import (
 )
 from visonic_proxy.helpers.ssl import get_ssl_certs_path, validate_ssl_certificates
 from visonic_proxy.logger import VPLogger
+from visonic_proxy.powerlink_nat import from_environment
 from visonic_proxy.proxy import Proxy
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
@@ -48,6 +49,8 @@ class VisonicProxy:
 
         # Process config from add-on options / env before configuring logger
         config = process_env_vars()
+        # Reconcile stale rules on add-on startup even when interception is disabled.
+        self.powerlink_nat = from_environment(config, is_addon=is_running_as_addon())
 
         # Initiate logger using resolved config
         log_class = VPLogger(
@@ -59,6 +62,9 @@ class VisonicProxy:
         # Start a new log on each restart when file logging is enabled
         if config.LOG_FILE:
             log_class.rollover()
+
+        if self.powerlink_nat:
+            self.powerlink_nat.install()
 
         _LOGGER.info("Version: %s", __VERSION__)
         _LOGGER.info(
@@ -150,6 +156,8 @@ class VisonicProxy:
         """Stop."""
         if getattr(self, "connection_manager", None):
             await self.connection_manager.stop()
+        if getattr(self, "powerlink_nat", None):
+            self.powerlink_nat.stop()
         _LOGGER.info("Proxy Server is stopped")
 
 

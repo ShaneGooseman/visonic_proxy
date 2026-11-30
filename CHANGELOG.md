@@ -2,6 +2,12 @@
 
 All notable changes to this fork of `visonic_proxy` are documented in this file.
 
+## [1.4.8] - 2026-11-30
+
+- Add opt-in, source/destination-scoped PowerLink IPv4 TCP redirection for the Home Assistant add-on, with configuration-derived ports and dedicated-chain cleanup.
+- Expose the proxy listener ports as add-on options and document host-network capability requirements, TLS behavior, traffic flow, troubleshooting and rollback.
+- Host-level NAT and PowerLink certificate acceptance still require validation on the target Home Assistant host and panel hardware.
+
 ## [1.4.7] - 2026-11-30
 
 Documentation-only release. No functional change: it records what was verified about the camera film path and removes statements that turned out to be wrong.
